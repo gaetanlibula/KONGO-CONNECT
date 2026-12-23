@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase';
 import { COUNTRIES } from '@/lib/countries';
 import { SECTORS } from '@/lib/sectors';
+import ProfilePhoto from '@/components/profile-photos';
+import { uploadProfilePhoto, removeProfilePhoto } from '@/lib/profile-photos';
 
 type Profile = {
   full_name: string;
@@ -14,13 +16,17 @@ type Profile = {
   sectors?: string[];
   bio: string;
   directory_visible: boolean;
+  avatar_path?: string | null;
+  cover_path?: string | null;
 };
 
 export default function ProfileForm({
-  initialProfile, userId
+  initialProfile, userId, avatarUrl, coverUrl
 }: {
   initialProfile: Profile;
   userId: string;
+  avatarUrl?: string;
+  coverUrl?: string;
 }) {
   const [profile, setProfile] = useState(initialProfile);
   const [sectors, setSectors] = useState<string[]>(
@@ -35,6 +41,8 @@ export default function ProfileForm({
   const [otherSector, setOtherSector] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [avatar, setAvatar] = useState<File | null | undefined>(undefined);
+  const [cover, setCover] = useState<File | null | undefined>(undefined);
 
   const normalize = (value: string) =>
     value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -69,8 +77,28 @@ export default function ProfileForm({
     setLoading(true);
     setMessage('');
 
+    const uploaded: string[] = [];
+    let saved = false;
+
     try {
       const supabase = createClient();
+
+      let avatarPath = initialProfile.avatar_path ?? null;
+      let coverPath = initialProfile.cover_path ?? null;
+
+      if (avatar instanceof File) {
+        avatarPath = await uploadProfilePhoto(userId, avatar, 'avatar');
+        uploaded.push(avatarPath);
+      } else if (avatar === null) {
+        avatarPath = null;
+      }
+
+      if (cover instanceof File) {
+        coverPath = await uploadProfilePhoto(userId, cover, 'cover');
+        uploaded.push(coverPath);
+      } else if (cover === null) {
+        coverPath = null;
+      }
       const { error } = await supabase
         .from('profiles')
         .update({
@@ -82,14 +110,37 @@ export default function ProfileForm({
           sectors,
           bio: profile.bio.trim(),
           directory_visible: profile.directory_visible,
+          avatar_path: avatarPath,
+          cover_path: coverPath,
         })
         .eq('id', userId)
         .select('id')
         .single();
 
       if (error) throw error;
+      saved = true;
+
+      const obsolete = [
+        initialProfile.avatar_path !== avatarPath
+          ? initialProfile.avatar_path : null,
+        initialProfile.cover_path !== coverPath
+          ? initialProfile.cover_path : null
+      ].filter((path): path is string =>
+        typeof path === 'string' &&
+        path.startsWith(userId + '/') &&
+        path !== avatarPath &&
+        path !== coverPath
+      );
+
+      await Promise.allSettled(
+        obsolete.map(removeProfilePhoto)
+      );
+
       window.location.replace('/profil');
     } catch {
+      if (!saved) {
+        await Promise.allSettled(uploaded.map(removeProfilePhoto));
+      }
       setMessage('Enregistrement impossible. Veuillez réessayer.');
       setLoading(false);
     }
@@ -98,6 +149,19 @@ export default function ProfileForm({
   return (
     <form onSubmit={save} className="mt-7 space-y-5">
       <fieldset disabled={loading} className="space-y-5">
+        <ProfilePhoto
+          label="Photo de profil"
+          initialUrl={avatarUrl}
+          onChange={setAvatar}
+        />
+
+        <ProfilePhoto
+          label="Photo de couverture"
+          initialUrl={coverUrl}
+          cover
+          onChange={setCover}
+        />
+
         {fields.map(field => (
           <div key={field.key}>
             <label htmlFor={field.key} className="mb-2 block">

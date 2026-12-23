@@ -12,9 +12,25 @@ async function ProfileContent() {
 
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible')
+    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible, avatar_path, cover_path')
     .eq('id', user.id)
     .maybeSingle();
+
+  async function photoUrl(path?: string | null) {
+    if (!path) return undefined;
+
+    const { data } = await supabase.storage
+      .from('kc-avatars')
+      .createSignedUrl(path, 3600);
+
+    return data?.signedUrl;
+  }
+
+  const [avatarUrl, coverUrl] = await Promise.all([
+    photoUrl(profile?.avatar_path),
+    photoUrl(profile?.cover_path)
+  ]);
+
 
   const country = COUNTRIES.find(
     c => c[0] === profile?.country_code
@@ -39,11 +55,27 @@ async function ProfileContent() {
           </p>
         ) : (
           <div className="mt-7 overflow-hidden rounded-3xl border border-white/10 bg-[#10243c]">
-            <div className="h-28 bg-gradient-to-r from-[#10243c] to-[#78602d]" />
+            <div
+              className="h-40 bg-gradient-to-r from-[#10243c] to-[#78602d] bg-cover bg-center sm:h-56"
+              style={coverUrl ? {
+                backgroundImage: `url("${coverUrl}")`
+              } : undefined}
+              role={coverUrl ? "img" : undefined}
+              aria-label={coverUrl ? "Photo de couverture" : undefined}
+            />
 
             <div className="px-7 pb-7">
               <div className="-mt-12 flex h-24 w-24 items-center justify-center rounded-full border-4 border-[#e5bb64] bg-[#071426]">
-                <Globe size={45} className="text-[#e5bb64]" />
+                {avatarUrl ? (
+                  <div
+                    role="img"
+                    aria-label="Photo de profil"
+                    className="h-full w-full rounded-full bg-cover bg-center"
+                    style={{ backgroundImage: `url("${avatarUrl}")` }}
+                  />
+                ) : (
+                  <Globe size={45} className="text-[#e5bb64]" />
+                )}
               </div>
 
               <h1 className="mt-5 text-3xl font-bold">

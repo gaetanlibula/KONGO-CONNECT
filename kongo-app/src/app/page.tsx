@@ -1,3 +1,5 @@
 import AuthForm from '@/components/auth-form';
-export default function Home() { return <AuthForm />; }
-   
+
+export default function Home() {
+  return <AuthForm initialMode="signin" />;
+}

@@ -136,12 +136,26 @@ export default function AuthForm({ initialMode = 'signup' }: { initialMode?: Mod
         </form>
         {message && <p role={failed ? 'alert' : 'status'} className="mt-5 rounded-xl bg-white/10 p-4">{message}</p>}
         <div className="mt-6 flex flex-col items-start gap-4 text-sm text-[#e5bb64]">
-          {mode !== 'update' && <button type="button" disabled={loading}
-            onClick={() => changeMode(mode === 'signin' ? 'signup' : 'signin')}>
-            {mode === 'signin' ? 'Pas encore de compte ? S’inscrire' : 'Déjà un compte ? Se connecter'}
-          </button>}
+          {mode === 'signup' || mode === 'forgot' ? (
+            <button type="button" disabled={loading}
+              onClick={() => changeMode('signin')}>
+              Déjà un compte ? Se connecter
+            </button>
+          ) : null}
           {mode === 'signin' && <button type="button" disabled={loading} onClick={() => changeMode('forgot')}>Mot de passe oublié ?</button>}
           {(mode === 'signin' || mode === 'signup') && <button type="button" disabled={loading} onClick={resend}>Renvoyer l’e-mail de confirmation</button>}
+          {mode === 'signin' && (
+            <div className="mt-3 w-full border-t border-white/10 pt-5 text-center">
+              <p className="mb-3 text-slate-300">
+                Vous n’avez pas encore de compte ?
+              </p>
+              <button type="button" disabled={loading}
+                onClick={() => changeMode('signup')}
+                className="w-full rounded-xl border border-[#e5bb64] p-3 font-semibold text-[#e5bb64]">
+                Créer mon compte gratuit
+              </button>
+            </div>
+          )}
           {mode === 'update' && <Link href="/espace-membre" prefetch={false}>Rejoindre mon espace membre</Link>}
         </div>
       </div>

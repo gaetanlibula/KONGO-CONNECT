@@ -12,9 +12,25 @@ async function ProfileContent() {
 
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible')
+    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible, avatar_path, cover_path')
     .eq('id', user.id)
     .maybeSingle();
+
+  async function photoUrl(path?: string | null) {
+    if (!path) return undefined;
+
+    const { data } = await supabase.storage
+      .from('kc-avatars')
+      .createSignedUrl(path, 3600);
+
+    return data?.signedUrl;
+  }
+
+  const [avatarUrl, coverUrl] = await Promise.all([
+    photoUrl(profile?.avatar_path),
+    photoUrl(profile?.cover_path)
+  ]);
+
 
   return (
     <main className="min-h-screen bg-[#071426] px-5 py-8 text-white">
@@ -47,6 +63,8 @@ async function ProfileContent() {
             <ProfileForm
               initialProfile={profile}
               userId={user.id}
+              avatarUrl={avatarUrl}
+              coverUrl={coverUrl}
             />
           )}
         </div>
