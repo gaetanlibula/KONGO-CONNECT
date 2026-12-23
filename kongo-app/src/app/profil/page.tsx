@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { requireUser, createClient } from '@/lib/auth-server';
 import { COUNTRIES } from '@/lib/countries';
+import { PROFESSIONAL_ROLES } from '@/lib/professional-roles';
 import { ArrowLeft, Globe, Pencil, MapPin, Briefcase } from 'lucide-react';
 import Link from 'next/link';
 
@@ -12,7 +13,7 @@ async function ProfileContent() {
 
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible, avatar_path, cover_path')
+    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible, avatar_path, cover_path, professional_roles')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -85,6 +86,19 @@ async function ProfileContent() {
               <p className="mt-2 text-lg text-[#e5bb64]">
                 {profile.headline || 'Profession non renseignée'}
               </p>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {PROFESSIONAL_ROLES.filter(([code]) =>
+                  profile.professional_roles?.includes(code)
+                ).map(([code, label]) => (
+                  <span
+                    key={code}
+                    className="rounded-full border border-[#e5bb64]/50 bg-[#071426] px-3 py-1 text-xs font-semibold uppercase text-[#e5bb64]"
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
 
               <p className="mt-3 flex items-center gap-2 text-slate-300">
                 <MapPin size={18} />

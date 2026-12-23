@@ -1,17 +1,19 @@
 import Link from 'next/link';
+import { PROFESSIONAL_ROLES } from '@/lib/professional-roles';
 import {
   Search, Camera, Bell, Languages, Globe
 } from 'lucide-react';
 import SocialNavigation from '@/components/social-navigation';
 
 export default function SocialHeader({
-  name, profession, location, avatarUrl, coverUrl
+  name, profession, location, avatarUrl, coverUrl, professionalRoles = []
 }: {
   name: string;
   profession: string;
   location: string;
   avatarUrl?: string;
   coverUrl?: string;
+  professionalRoles?: string[];
 }) {
   const initials = name.trim().split(/\s+/)
     .slice(0, 2).map(word => word[0]).join('').toUpperCase();
@@ -105,6 +107,19 @@ export default function SocialHeader({
             <p className="mt-2 text-sm font-medium text-[#e5bb64]">
               {profession}
             </p>
+
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              {PROFESSIONAL_ROLES.filter(([code]) =>
+                professionalRoles.includes(code)
+              ).map(([code, label]) => (
+                <span
+                  key={code}
+                  className="rounded-full border border-[#e5bb64]/50 bg-[#071426]/90 px-3 py-1 text-xs font-semibold uppercase text-[#e5bb64]"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
 
             <p className="mt-2 text-center text-xs text-white sm:text-sm">
               {location}

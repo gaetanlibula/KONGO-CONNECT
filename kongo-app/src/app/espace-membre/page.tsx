@@ -13,7 +13,7 @@ async function MemberPageContent() {
 
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('full_name, headline, city, country_code, avatar_path, cover_path')
+    .select('full_name, headline, city, country_code, avatar_path, cover_path, professional_roles')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -47,6 +47,7 @@ async function MemberPageContent() {
       <SocialHeader
         name={profile?.full_name || 'MON PROFIL'}
         profession={profile?.headline || ''}
+        professionalRoles={profile?.professional_roles || []}
         location={location}
         avatarUrl={avatarUrl}
         coverUrl={coverUrl}

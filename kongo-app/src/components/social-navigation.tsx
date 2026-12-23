@@ -9,9 +9,9 @@ import {
 
 const items = [
   { label: 'Accueil', href: '/espace-membre', icon: House, ready: true },
-  { label: 'Réseau', href: '/reseau', icon: Users, ready: false },
+  { label: 'Réseau', href: '/reseau', icon: Users, ready: true },
   { label: 'Forums', href: '/forums', icon: MessagesSquare, ready: false },
-  { label: 'Investisseurs', href: '/investisseurs', icon: Handshake, ready: false },
+  { label: 'Investisseurs', href: '/investisseurs', icon: Handshake, ready: true },
   { label: 'Publier', href: '/publier', icon: CirclePlus, ready: false },
   { label: 'Messages', href: '/messages', icon: MessageCircle, ready: false },
 ];

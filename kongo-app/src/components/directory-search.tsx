@@ -34,7 +34,15 @@ type Member = {
   avatarUrl?: string;
 };
 
-export default function DirectorySearch() {
+export default function DirectorySearch({
+  investorsOnly = false,
+  mySectors = [],
+  myCountry = ''
+}: {
+  investorsOnly?: boolean;
+  mySectors?: string[];
+  myCountry?: string;
+} = {}) {
   const params = useSearchParams();
   const [term, setTerm] = useState(
     (params.get('q') || '').slice(0, 100)
@@ -113,6 +121,7 @@ export default function DirectorySearch() {
   }
 
   const [country, setCountry] = useState('');
+  const [commonOnly, setCommonOnly] = useState(false);
   const [sector, setSector] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(false);
@@ -149,6 +158,21 @@ export default function DirectorySearch() {
         .from('profiles')
         .select('id, full_name, headline, city, country_code, sectors, avatar_path')
         .eq('directory_visible', true);
+
+      if (investorsOnly) {
+        query = query.contains(
+          'professional_roles',
+          ['investisseur']
+        );
+      }
+
+      if (commonOnly && mySectors.length) {
+        query = query.overlaps('sectors', mySectors);
+      }
+
+
+
+
 
       if (country) {
         query = query.eq('country_code', country);
@@ -276,6 +300,38 @@ export default function DirectorySearch() {
         {loading && (
           <p role="status">Recherche en cours...</p>
         )}
+
+        {investorsOnly && (
+          <div className="space-y-3">
+
+            <label className="flex items-center gap-3 rounded-xl bg-[#071426] p-3">
+              <input
+                type="checkbox"
+                checked={commonOnly}
+                disabled={!mySectors.length}
+                onChange={e => setCommonOnly(e.target.checked)}
+                className="h-5 w-5 accent-[#e5bb64]"
+              />
+              Investisseurs de mes secteurs
+            </label>
+
+            {myCountry && (
+              <label className="flex items-center gap-3 rounded-xl bg-[#071426] p-3">
+                <input
+                  type="checkbox"
+                  checked={country === myCountry}
+                  onChange={e =>
+                    setCountry(e.target.checked ? myCountry : '')
+                  }
+                  className="h-5 w-5 accent-[#e5bb64]"
+                />
+                Investisseurs dans mon pays
+              </label>
+            )}
+
+          </div>
+        )}
+
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">

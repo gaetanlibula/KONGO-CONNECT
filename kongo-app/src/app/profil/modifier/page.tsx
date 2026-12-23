@@ -12,7 +12,7 @@ async function ProfileContent() {
 
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible, avatar_path, cover_path')
+    .select('full_name, headline, country_code, city, sector, sectors, bio, directory_visible, avatar_path, cover_path, professional_roles')
     .eq('id', user.id)
     .maybeSingle();
 

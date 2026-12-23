@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase';
 import { COUNTRIES } from '@/lib/countries';
 import { SECTORS } from '@/lib/sectors';
+import { PROFESSIONAL_ROLES } from '@/lib/professional-roles';
 import ProfilePhoto from '@/components/profile-photos';
 import { uploadProfilePhoto, removeProfilePhoto } from '@/lib/profile-photos';
 
@@ -16,6 +17,7 @@ type Profile = {
   sectors?: string[];
   bio: string;
   directory_visible: boolean;
+  professional_roles?: string[];
   avatar_path?: string | null;
   cover_path?: string | null;
 };
@@ -29,6 +31,18 @@ export default function ProfileForm({
   coverUrl?: string;
 }) {
   const [profile, setProfile] = useState(initialProfile);
+
+  const [roles, setRoles] = useState<string[]>(
+    initialProfile.professional_roles || []
+  );
+
+  function toggleRole(role: string) {
+    setRoles(old =>
+      old.includes(role)
+        ? old.filter(item => item !== role)
+        : [...old, role]
+    );
+  }
   const [sectors, setSectors] = useState<string[]>(
     initialProfile.sectors?.length
       ? initialProfile.sectors
@@ -110,6 +124,7 @@ export default function ProfileForm({
           sectors,
           bio: profile.bio.trim(),
           directory_visible: profile.directory_visible,
+          professional_roles: roles,
           avatar_path: avatarPath,
           cover_path: coverPath,
         })
@@ -161,6 +176,38 @@ export default function ProfileForm({
           cover
           onChange={setCover}
         />
+
+        <section className="rounded-2xl border border-white/10 p-4">
+
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-[#e5bb64]">
+              Activités professionnelles
+            </h2>
+            <span className="text-[#e5bb64]">{roles.length}/5</span>
+          </div>
+
+          <p className="my-3 text-sm text-slate-400">
+            Cochez une ou plusieurs activités professionnelles.
+          </p>
+
+          <div className="space-y-3">
+            {PROFESSIONAL_ROLES.map(([code, label]) => (
+              <label
+                key={code}
+                className="flex cursor-pointer items-center gap-3 rounded-xl bg-[#071426] p-4"
+              >
+                <input
+                  type="checkbox"
+                  checked={roles.includes(code)}
+                  onChange={() => toggleRole(code)}
+                  className="h-5 w-5 accent-[#e5bb64]"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+
+        </section>
 
         {fields.map(field => (
           <div key={field.key}>
