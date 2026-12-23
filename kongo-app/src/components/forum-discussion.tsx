@@ -1,0 +1,501 @@
+'use client';
+
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { createClient } from '@/lib/supabase';
+import { Send, Users, RefreshCw, Trash2, Mic, Square, Volume2, Languages } from 'lucide-react';
+import { LANGUAGES } from '@/lib/languages';
+import { speakText } from '@/lib/speech';
+
+type RecognitionSession = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((event: {
+    results: ArrayLike<ArrayLike<{ transcript: string }>>
+  }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+};
+
+const TOPICS = [
+  ['discussion', 'Discussions'],
+  ['experience', 'Expériences'],
+  ['investissement', 'Investissements'],
+  ['projet', 'Projets et opportunités']
+] as const;
+
+type Post = {
+  id: string;
+  author_id: string;
+  body: string;
+  topic: string;
+  created_at: string;
+  authorName?: string;
+};
+
+export default function ForumDiscussion({
+  forumId,
+  userId,
+  initialJoined
+}: {
+  forumId: string;
+  userId: string;
+  initialJoined: boolean;
+}) {
+
+  const [joined, setJoined] = useState(initialJoined);
+  const [topic, setTopic] = useState('discussion');
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const [language, setLanguage] = useState('fr');
+  const [listening, setListening] = useState(false);
+  const recognition = useRef<RecognitionSession | null>(null);
+
+  const locale = LANGUAGES.find(
+    item => item[0] === language
+  )?.[2] || 'fr-FR';
+
+  useEffect(() => {
+    window.speechSynthesis?.getVoices();
+
+    return () => {
+      recognition.current?.abort();
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  function dictate() {
+
+    if (!joined) return;
+
+    if (listening) {
+      recognition.current?.stop();
+      return;
+    }
+
+    const browser = window as unknown as {
+      SpeechRecognition?: new () => RecognitionSession;
+      webkitSpeechRecognition?: new () => RecognitionSession;
+    };
+
+    const Recognition = browser.SpeechRecognition
+      || browser.webkitSpeechRecognition;
+
+    if (!Recognition) {
+      setMessage('Reconnaissance vocale indisponible.');
+      return;
+    }
+
+    window.speechSynthesis?.cancel();
+
+    const session = new Recognition();
+
+    session.lang = locale;
+    session.continuous = false;
+    session.interimResults = false;
+
+    session.onresult = event => {
+      const text = Array.from(event.results)
+        .map(item => item[0].transcript)
+        .join(' ');
+
+      setBody(old => (old + ' ' + text).trim().slice(0, 10000));
+
+      setMessage('Vérifiez et corrigez votre transcription avant envoi.');
+    };
+
+    session.onend = () => setListening(false);
+
+    session.onerror = () => {
+      setListening(false);
+      setMessage('Langue ou microphone indisponible.');
+    };
+
+    recognition.current = session;
+
+    try {
+      session.start();
+      setListening(true);
+      setMessage('Parlez maintenant...');
+    } catch {
+      setListening(false);
+      setMessage('Impossible de démarrer le microphone.');
+    }
+  }
+
+
+  const loadPosts = useCallback(async () => {
+
+    const supabase = createClient();
+
+    const { data, error } = await supabase
+      .from('community_posts')
+      .select('id, author_id, body, topic, created_at')
+      .eq('community_id', forumId)
+      .eq('topic', topic)
+      .eq('hidden', false)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (error) {
+      setMessage('Impossible de charger les discussions.');
+      return;
+    }
+
+    const ids = [...new Set(
+      (data || []).map(post => post.author_id)
+    )];
+
+    const { data: authors } = ids.length
+      ? await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', ids)
+      : { data: [] };
+
+    const names = new Map(
+      (authors || []).map(author => [author.id, author.full_name])
+    );
+
+    setPosts((data || []).map(post => ({
+      ...post,
+      authorName: names.get(post.author_id)
+    })));
+
+  }, [forumId, topic]);
+
+  useEffect(() => {
+
+    if (!joined) {
+      setPosts([]);
+      return;
+    }
+
+    void loadPosts();
+
+  }, [joined, loadPosts]);
+
+  async function refreshPosts() {
+    if (!joined || refreshing) return;
+
+    setRefreshing(true);
+    setMessage('');
+
+    try {
+      await loadPosts();
+    } catch {
+      setMessage('Impossible d’actualiser les messages.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!joined) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadPosts();
+      }
+    }, 5000);
+
+    return () => window.clearInterval(timer);
+  }, [joined, loadPosts]);
+
+  async function toggleMembership() {
+
+    if (busy) return;
+
+    setBusy(true);
+    setMessage('');
+
+    try {
+
+      const supabase = createClient();
+
+      const result = joined
+        ? await supabase
+            .from('community_members')
+            .delete()
+            .eq('community_id', forumId)
+            .eq('user_id', userId)
+        : await supabase
+            .from('community_members')
+            .insert({
+              community_id: forumId,
+              user_id: userId
+            });
+
+      if (result.error) throw result.error;
+
+      setJoined(!joined);
+      setMessage(joined
+        ? 'Vous avez quitté la communauté.'
+        : 'Bienvenue dans cette communauté !');
+
+    } catch {
+      setMessage('Action impossible. Veuillez réessayer.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendPost() {
+
+    if (!joined || !body.trim() || busy || listening) return;
+
+    setBusy(true);
+    setMessage('');
+
+    try {
+
+      const supabase = createClient();
+
+      const { error } = await supabase
+        .from('community_posts')
+        .insert({
+          community_id: forumId,
+          author_id: userId,
+          body: body.trim(),
+          topic
+        });
+
+      if (error) throw error;
+
+      setBody('');
+      setMessage('Message envoyé.');
+      await loadPosts();
+
+    } catch {
+      setMessage('Envoi impossible. Veuillez réessayer.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deletePost(id: string) {
+
+    if (busy || !window.confirm('Supprimer ce message ?')) {
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+
+      const supabase = createClient();
+
+      const { error } = await supabase
+        .from('community_posts')
+        .delete()
+        .eq('id', id)
+        .eq('author_id', userId)
+        .eq('community_id', forumId);
+
+      if (error) throw error;
+
+      await loadPosts();
+
+    } catch {
+      setMessage('Suppression impossible.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+
+      <button
+        type="button"
+        disabled={busy || listening}
+        onClick={toggleMembership}
+        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5bb64] p-4 font-bold text-[#071426] disabled:opacity-50"
+      >
+        <Users size={21} />
+        {joined ? 'Quitter le forum' : 'Rejoindre le forum'}
+      </button>
+
+      {message && (
+        <p role="status"
+          className="rounded-lg bg-[#10243c] p-3 text-[#e5bb64]">
+          {message}
+        </p>
+      )}
+
+      {joined && (
+        <>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+
+            {TOPICS.map(([code, label]) => (
+              <button
+                type="button"
+                key={code}
+                disabled={busy}
+                onClick={() => {
+                  setPosts([]);
+                  setTopic(code);
+                }}
+                className={`rounded-xl p-3 text-sm font-semibold ${
+                  topic === code
+                    ? 'bg-[#e5bb64] text-[#071426]'
+                    : 'bg-[#10243c] text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-[#10243c] p-4">
+
+            <label className="mb-3 flex items-center gap-3">
+              <Languages size={22} className="text-[#e5bb64]" />
+
+              <select
+                aria-label="Langue de dictée et lecture"
+                value={language}
+                disabled={listening || busy}
+                onChange={e => setLanguage(e.target.value)}
+                className="w-full rounded-xl bg-[#071426] p-3 text-white"
+              >
+                {LANGUAGES.map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <textarea
+              value={body}
+              onChange={e => setBody(e.target.value)}
+              disabled={busy}
+              rows={4}
+              maxLength={10000}
+              spellCheck={true}
+              placeholder="Partagez votre expérience ou posez une question..."
+              className="w-full rounded-xl bg-[#071426] p-4 text-white"
+            />
+
+            <div className="mt-3 flex items-center justify-end gap-4">
+
+              <button
+                type="button"
+                aria-label="Écouter mon texte"
+                disabled={!body.trim() || listening}
+                onClick={() => speakText(body, locale, 1, setMessage)}
+                className="p-2 text-[#e5bb64] disabled:opacity-40"
+              >
+                <Volume2 size={24} />
+              </button>
+
+              <button
+                type="button"
+                aria-label={listening ? 'Arrêter la dictée' : 'Dicter'}
+                disabled={busy}
+                onClick={dictate}
+                className="p-2 text-[#e5bb64]"
+              >
+                {listening ? <Square size={24} /> : <Mic size={24} />}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || listening || !body.trim()}
+                onClick={sendPost}
+                className="flex items-center gap-2 rounded-xl bg-[#e5bb64] px-4 py-3 font-bold text-[#071426] disabled:opacity-40"
+              >
+                <Send size={20} />
+                Envoyer
+              </button>
+
+            </div>
+
+          </div>
+
+          <div className="flex items-center justify-between">
+
+            <h2 className="font-bold">Messages récents</h2>
+
+            <button
+              type="button"
+              onClick={refreshPosts}
+              disabled={refreshing}
+              className="flex items-center gap-2 text-sm text-[#e5bb64]"
+            >
+              <RefreshCw
+                size={18}
+                className={refreshing ? 'animate-spin' : ''}
+              />
+              {refreshing ? 'Actualisation...' : 'Actualiser'}
+            </button>
+
+          </div>
+
+          {posts.map(post => (
+
+            <article key={post.id}
+              className="rounded-2xl border border-white/10 bg-[#10243c] p-4">
+
+              <div className="flex items-center justify-between gap-3">
+
+                <div>
+                  <h3 className="font-bold text-[#e5bb64]">
+                    {post.authorName || 'Membre KONGO CONNECT'}
+                  </h3>
+
+                  <p className="text-xs text-slate-400">
+                    {new Date(post.created_at).toLocaleString('fr-FR')}
+                  </p>
+                </div>
+
+                {post.author_id === userId && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label="Supprimer mon message"
+                    onClick={() => deletePost(post.id)}
+                    className="text-red-400"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                )}
+
+              </div>
+
+              <p className="mt-4 whitespace-pre-wrap break-words text-white">
+                {post.body}
+              </p>
+
+            </article>
+
+          ))}
+
+          {!posts.length && (
+            <p className="py-6 text-center text-slate-400">
+              Aucun message dans cette rubrique.
+            </p>
+          )}
+
+        </>
+      )}
+
+      {!joined && (
+        <p className="py-6 text-center text-slate-400">
+          Rejoignez ce forum pour lire et participer aux discussions.
+        </p>
+      )}
+
+    </div>
+  );
+}
