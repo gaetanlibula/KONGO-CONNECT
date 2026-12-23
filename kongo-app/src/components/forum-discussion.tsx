@@ -6,6 +6,12 @@ import { Send, Users, RefreshCw, Trash2, Mic, Square, Volume2, Languages } from 
 import { LANGUAGES } from '@/lib/languages';
 import { Pencil, Check, X, Clock, ThumbsUp, Reply } from 'lucide-react';
 import { speakText } from '@/lib/speech';
+import MediaAttachments from '@/components/media-attachments';
+import ForumMediaView from '@/components/forum-media-view';
+import {
+  uploadForumMedia,
+  validateForumMedia
+} from '@/lib/forum-media';
 
 type RecognitionSession = {
   lang: string;
@@ -60,6 +66,8 @@ export default function ForumDiscussion({
 
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [body, setBody] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [recordingVoice, setRecordingVoice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState('');
@@ -121,7 +129,7 @@ export default function ForumDiscussion({
 
   function dictate() {
 
-    if (!joined) return;
+    if (!joined || recordingVoice) return;
 
     if (listening) {
       recognition.current?.stop();
@@ -317,7 +325,7 @@ export default function ForumDiscussion({
       if (result.error) throw result.error;
 
       setJoined(!joined);
-      setReplyTarget(null);
+      setReplyTarget(null); setFiles([]);
       setLikes({});
       setMessage(joined
         ? 'Vous avez quitté la communauté.'
@@ -332,34 +340,87 @@ export default function ForumDiscussion({
 
   async function sendPost() {
 
-    if (!joined || !body.trim() || busy || listening) return;
+    if (!joined || busy || listening || recordingVoice) return;
+    if (!body.trim() && !files.length) return;
+
+    try {
+      files.forEach(file =>
+        validateForumMedia(file, Boolean(replyTarget))
+      );
+    } catch (error) {
+      setMessage(error instanceof Error
+        ? error.message : 'Pièce jointe invalide.');
+      return;
+    }
 
     setBusy(true);
     setMessage('');
 
-    try {
+    let postCreated = false;
 
+    try {
       const supabase = createClient();
+      const postId = crypto.randomUUID();
 
       const { error } = await supabase
         .from('community_posts')
         .insert({
+          id: postId,
           community_id: forumId,
           author_id: userId,
-          body: body.trim(),
+          body: body.trim() || (replyTarget ? 'Commentaire multimédia' : 'Publication multimédia'),
           topic,
           reply_to: replyTarget?.id || null
         });
 
       if (error) throw error;
 
+      postCreated = true;
+
+      for (let i = 0; i < files.length; i++) {
+        setMessage(
+          `Envoi du fichier ${i + 1}/${files.length}...`
+        );
+
+        await uploadForumMedia(
+          files[i],
+          userId,
+          forumId,
+          postId,
+          i + 1,
+          Boolean(replyTarget)
+        );
+      }
+
       setBody('');
-      setReplyTarget(null);
-      setMessage('Message envoyé.');
+      setFiles([]);
+      setReplyTarget(null); setFiles([]);
+      setMessage('Publication envoyée.');
       await loadPosts();
 
-    } catch {
-      setMessage('Envoi impossible. Veuillez réessayer.');
+    } catch (error) {
+
+      console.error('KONGO - Erreur envoi forum', error);
+
+      const details =
+        typeof error === 'object' &&
+        error !== null &&
+        'message' in error
+          ? String(error.message)
+          : String(error);
+
+      if (postCreated) {
+        setBody('');
+        setFiles([]);
+        setReplyTarget(null); setFiles([]);
+        setMessage(
+          'Message publié, mais un ou plusieurs fichiers ' +
+          'n’ont pas été envoyés. Détail : ' + details
+        );
+        await loadPosts();
+      } else {
+        setMessage('Envoi impossible : ' + details);
+      }
     } finally {
       setBusy(false);
     }
@@ -367,8 +428,9 @@ export default function ForumDiscussion({
 
   function replyTo(post: Post) {
 
-    if (!joined || busy || listening) return;
+    if (!joined || busy || listening || recordingVoice) return;
 
+    setFiles([]);
     setReplyTarget(post);
     composerRef.current?.focus();
 
@@ -515,7 +577,7 @@ export default function ForumDiscussion({
 
       <button
         type="button"
-        disabled={busy || listening}
+        disabled={busy || listening || recordingVoice}
         onClick={toggleMembership}
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5bb64] p-4 font-bold text-[#071426] disabled:opacity-50"
       >
@@ -539,11 +601,11 @@ export default function ForumDiscussion({
               <button
                 type="button"
                 key={code}
-                disabled={busy || listening}
+                disabled={busy || listening || recordingVoice}
                 onClick={() => {
                   setPosts([]);
                   setLikes({});
-                  setReplyTarget(null);
+                  setReplyTarget(null); setFiles([]);
                   cancelEdit();
                   setTopic(code);
                 }}
@@ -594,7 +656,7 @@ export default function ForumDiscussion({
 
                 <button
                   type="button"
-                  disabled={busy || listening}
+                  disabled={busy || listening || recordingVoice}
                   aria-label="Annuler la réponse"
                   onClick={() => setReplyTarget(null)}
                   className="text-slate-300"
@@ -617,6 +679,16 @@ export default function ForumDiscussion({
               className="w-full rounded-xl bg-[#071426] p-4 text-white"
             />
 
+            <MediaAttachments
+              files={files}
+              onChange={setFiles}
+              isReply={Boolean(replyTarget)}
+              recording={recordingVoice}
+              onRecordingChange={setRecordingVoice}
+              disabled={busy || listening}
+              onError={setMessage}
+            />
+
             <div className="mt-3 flex items-center justify-end gap-4">
 
               <button
@@ -632,7 +704,7 @@ export default function ForumDiscussion({
               <button
                 type="button"
                 aria-label={listening ? 'Arrêter la dictée' : 'Dicter'}
-                disabled={busy}
+                disabled={busy || recordingVoice}
                 onClick={dictate}
                 className="p-2 text-[#e5bb64]"
               >
@@ -641,7 +713,7 @@ export default function ForumDiscussion({
 
               <button
                 type="button"
-                disabled={busy || listening || !body.trim()}
+                disabled={busy || listening || recordingVoice || (!body.trim() && !files.length)}
                 onClick={sendPost}
                 className="flex items-center gap-2 rounded-xl bg-[#e5bb64] px-4 py-3 font-bold text-[#071426] disabled:opacity-40"
               >
@@ -767,6 +839,8 @@ export default function ForumDiscussion({
 
               )}
 
+              <ForumMediaView postId={post.id} />
+
               <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-white/10 pt-3">
 
                 <button
@@ -787,7 +861,7 @@ export default function ForumDiscussion({
 
                 <button
                   type="button"
-                  disabled={busy || listening}
+                  disabled={busy || listening || recordingVoice}
                   onClick={() => replyTo(post)}
                   className="flex items-center gap-2 text-sm text-[#e5bb64]"
                 >
