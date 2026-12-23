@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
 import { Send, Users, RefreshCw, Trash2, Mic, Square, Volume2, Languages } from 'lucide-react';
 import { LANGUAGES } from '@/lib/languages';
+import { Pencil, Check, X, Clock } from 'lucide-react';
 import { speakText } from '@/lib/speech';
 
 type RecognitionSession = {
@@ -33,6 +34,7 @@ type Post = {
   body: string;
   topic: string;
   created_at: string;
+  edited_at?: string | null;
   authorName?: string;
 };
 
@@ -53,6 +55,44 @@ export default function ForumDiscussion({
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState('');
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editBody, setEditBody] = useState('');
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setNow(Date.now()), 1000
+    );
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function remainingSeconds(post: Post) {
+    const end = new Date(post.created_at).getTime() + 30 * 60 * 1000;
+
+    return Math.max(0, Math.ceil((end - now) / 1000));
+  }
+
+  function canEdit(post: Post) {
+    return joined
+      && post.author_id === userId
+      && remainingSeconds(post) > 0;
+  }
+
+  function formatRemaining(post: Post) {
+    const seconds = remainingSeconds(post);
+
+    return Math.floor(seconds / 60)
+      + ':'
+      + String(seconds % 60).padStart(2, '0');
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditBody('');
+  }
+
 
   const [language, setLanguage] = useState('fr');
   const [listening, setListening] = useState(false);
@@ -137,7 +177,7 @@ export default function ForumDiscussion({
 
     const { data, error } = await supabase
       .from('community_posts')
-      .select('id, author_id, body, topic, created_at')
+      .select('id, author_id, body, topic, created_at, edited_at')
       .eq('community_id', forumId)
       .eq('topic', topic)
       .eq('hidden', false)
@@ -275,6 +315,54 @@ export default function ForumDiscussion({
 
     } catch {
       setMessage('Envoi impossible. Veuillez réessayer.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEdit(post: Post) {
+
+    if (busy || !editBody.trim()) return;
+
+    if (
+      post.author_id !== userId ||
+      !joined ||
+      Date.now() >= new Date(post.created_at).getTime() + 30 * 60 * 1000
+    ) {
+      cancelEdit();
+      setMessage('Le délai de modification de 30 minutes est expiré.');
+      return;
+    }
+
+    setBusy(true);
+    setMessage('');
+
+    try {
+      const supabase = createClient();
+
+      const { data, error } = await supabase
+        .from('community_posts')
+        .update({ body: editBody.trim() })
+        .eq('id', post.id)
+        .eq('community_id', forumId)
+        .eq('author_id', userId)
+        .select('id')
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!data) {
+        cancelEdit();
+        setMessage('Modification refusée ou délai expiré.');
+        return;
+      }
+
+      cancelEdit();
+      setMessage('Message modifié avec succès.');
+      await loadPosts();
+
+    } catch {
+      setMessage('Modification impossible. Vérifiez le délai autorisé.');
     } finally {
       setBusy(false);
     }
@@ -456,6 +544,7 @@ export default function ForumDiscussion({
 
                   <p className="text-xs text-slate-400">
                     {new Date(post.created_at).toLocaleString('fr-FR')}
+                    {post.edited_at && ' · Modifié'}
                   </p>
                 </div>
 
@@ -473,9 +562,94 @@ export default function ForumDiscussion({
 
               </div>
 
-              <p className="mt-4 whitespace-pre-wrap break-words text-white">
-                {post.body}
-              </p>
+              {editingId === post.id && canEdit(post) ? (
+
+                <div className="mt-4 space-y-3">
+
+                  <textarea
+                    value={editBody}
+                    onChange={e => setEditBody(e.target.value)}
+                    rows={4}
+                    maxLength={10000}
+                    spellCheck={true}
+                    disabled={busy}
+                    className="w-full rounded-xl border border-[#e5bb64]/40 bg-[#071426] p-3 text-white"
+                  />
+
+                  <div className="flex flex-wrap gap-3">
+
+                    <button
+                      type="button"
+                      disabled={busy || !editBody.trim()}
+                      onClick={() => saveEdit(post)}
+                      className="flex items-center gap-2 rounded-lg bg-[#e5bb64] px-4 py-2 font-bold text-[#071426] disabled:opacity-40"
+                    >
+                      <Check size={18} />
+                      Enregistrer
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={cancelEdit}
+                      className="flex items-center gap-2 rounded-lg bg-[#071426] px-4 py-2 text-white"
+                    >
+                      <X size={18} />
+                      Annuler
+                    </button>
+
+                  </div>
+                </div>
+
+              ) : (
+
+                <p className="mt-4 whitespace-pre-wrap break-words text-white">
+                  {post.body}
+                </p>
+
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-white/10 pt-3">
+
+                {canEdit(post) && editingId !== post.id && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditingId(post.id);
+                      setEditBody(post.body);
+                    }}
+                    className="flex items-center gap-2 text-sm text-[#e5bb64]"
+                  >
+                    <Pencil size={17} />
+                    Modifier
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={listening}
+                  onClick={() => speakText(post.body, locale, 1, setMessage)}
+                  className="flex items-center gap-2 text-sm text-[#e5bb64]"
+                >
+                  <Volume2 size={18} />
+                  Écouter
+                </button>
+
+              </div>
+
+              {canEdit(post) && (
+                <p className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+                  <Clock size={15} />
+                  Modification possible pendant {formatRemaining(post)}
+                </p>
+              )}
+
+              {post.author_id === userId && !canEdit(post) && (
+                <p className="mt-3 text-xs text-slate-400">
+                  Délai de modification expiré.
+                </p>
+              )}
 
             </article>
 
