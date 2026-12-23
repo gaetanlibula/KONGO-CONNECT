@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
 import { Send, Users, RefreshCw, Trash2, Mic, Square, Volume2, Languages } from 'lucide-react';
 import { LANGUAGES } from '@/lib/languages';
-import { Pencil, Check, X, Clock } from 'lucide-react';
+import { Pencil, Check, X, Clock, ThumbsUp, Reply } from 'lucide-react';
 import { speakText } from '@/lib/speech';
 
 type RecognitionSession = {
@@ -35,6 +35,7 @@ type Post = {
   topic: string;
   created_at: string;
   edited_at?: string | null;
+  reply_to?: string | null;
   authorName?: string;
 };
 
@@ -51,6 +52,13 @@ export default function ForumDiscussion({
   const [joined, setJoined] = useState(initialJoined);
   const [topic, setTopic] = useState('discussion');
   const [posts, setPosts] = useState<Post[]>([]);
+  const [replyTarget, setReplyTarget] = useState<Post | null>(null);
+  const [likes, setLikes] = useState<Record<string, {
+    count: number;
+    liked: boolean;
+  }>>({});
+
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -177,7 +185,7 @@ export default function ForumDiscussion({
 
     const { data, error } = await supabase
       .from('community_posts')
-      .select('id, author_id, body, topic, created_at, edited_at')
+      .select('id, author_id, body, topic, created_at, edited_at, reply_to')
       .eq('community_id', forumId)
       .eq('topic', topic)
       .eq('hidden', false)
@@ -209,7 +217,40 @@ export default function ForumDiscussion({
       authorName: names.get(post.author_id)
     })));
 
-  }, [forumId, topic]);
+    const postIds = (data || []).map(post => post.id);
+
+    const counts = await Promise.all(postIds.map(async id => {
+
+      const [countResult, mineResult] = await Promise.all([
+        supabase
+          .from('community_post_likes')
+          .select('*', { count: 'exact', head: true })
+          .eq('post_id', id),
+
+        supabase
+          .from('community_post_likes')
+          .select('post_id')
+          .eq('post_id', id)
+          .eq('user_id', userId)
+          .maybeSingle()
+      ]);
+
+      if (countResult.error || mineResult.error) {
+        return null;
+      }
+
+      return [id, {
+        count: countResult.count || 0,
+        liked: Boolean(mineResult.data)
+      }] as const;
+    }));
+
+    setLikes(Object.fromEntries(
+      counts.filter(item => item !== null)
+    ));
+
+
+  }, [forumId, topic, userId]);
 
   useEffect(() => {
 
@@ -276,6 +317,8 @@ export default function ForumDiscussion({
       if (result.error) throw result.error;
 
       setJoined(!joined);
+      setReplyTarget(null);
+      setLikes({});
       setMessage(joined
         ? 'Vous avez quitté la communauté.'
         : 'Bienvenue dans cette communauté !');
@@ -304,17 +347,86 @@ export default function ForumDiscussion({
           community_id: forumId,
           author_id: userId,
           body: body.trim(),
-          topic
+          topic,
+          reply_to: replyTarget?.id || null
         });
 
       if (error) throw error;
 
       setBody('');
+      setReplyTarget(null);
       setMessage('Message envoyé.');
       await loadPosts();
 
     } catch {
       setMessage('Envoi impossible. Veuillez réessayer.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function replyTo(post: Post) {
+
+    if (!joined || busy || listening) return;
+
+    setReplyTarget(post);
+    composerRef.current?.focus();
+
+    composerRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center'
+    });
+  }
+
+  async function toggleLike(post: Post) {
+
+    if (!joined || busy) return;
+
+    const reaction = likes[post.id];
+
+    if (!reaction) {
+      setMessage('Appréciations indisponibles. Actualisez la page.');
+      return;
+    }
+
+    const previous = reaction;
+    setBusy(true);
+
+    setLikes(old => ({
+      ...old,
+      [post.id]: {
+        liked: !previous.liked,
+        count: Math.max(0, previous.count + (previous.liked ? -1 : 1))
+      }
+    }));
+
+    try {
+      const supabase = createClient();
+
+      const result = previous.liked
+        ? await supabase
+            .from('community_post_likes')
+            .delete()
+            .eq('post_id', post.id)
+            .eq('user_id', userId)
+        : await supabase
+            .from('community_post_likes')
+            .insert({
+              post_id: post.id,
+              user_id: userId
+            });
+
+      if (result.error) throw result.error;
+
+      await loadPosts();
+
+    } catch {
+      setLikes(old => ({
+        ...old,
+        [post.id]: previous
+      }));
+
+      setMessage('Impossible de modifier votre appréciation.');
     } finally {
       setBusy(false);
     }
@@ -427,9 +539,12 @@ export default function ForumDiscussion({
               <button
                 type="button"
                 key={code}
-                disabled={busy}
+                disabled={busy || listening}
                 onClick={() => {
                   setPosts([]);
+                  setLikes({});
+                  setReplyTarget(null);
+                  cancelEdit();
                   setTopic(code);
                 }}
                 className={`rounded-xl p-3 text-sm font-semibold ${
@@ -464,7 +579,34 @@ export default function ForumDiscussion({
               </select>
             </label>
 
+            {replyTarget && (
+              <div className="mb-3 flex items-start gap-3 rounded-xl border-l-4 border-[#e5bb64] bg-[#071426] p-3">
+
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-[#e5bb64]">
+                    Réponse à {replyTarget.authorName || 'un membre'}
+                  </p>
+
+                  <p className="mt-1 line-clamp-2 text-sm text-slate-400">
+                    {replyTarget.body}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy || listening}
+                  aria-label="Annuler la réponse"
+                  onClick={() => setReplyTarget(null)}
+                  className="text-slate-300"
+                >
+                  <X size={20} />
+                </button>
+
+              </div>
+            )}
+
             <textarea
+              ref={composerRef}
               value={body}
               onChange={e => setBody(e.target.value)}
               disabled={busy}
@@ -562,6 +704,22 @@ export default function ForumDiscussion({
 
               </div>
 
+              {post.reply_to && (
+                <div className="mt-4 rounded-lg border-l-4 border-[#e5bb64] bg-[#071426] p-3">
+                  <p className="text-xs text-[#e5bb64]">
+                    En réponse à {
+                      posts.find(item => item.id === post.reply_to)?.authorName
+                        || 'un autre message'
+                    }
+                  </p>
+
+                  <p className="mt-1 line-clamp-2 text-sm text-slate-400">
+                    {posts.find(item => item.id === post.reply_to)?.body
+                      || 'Message original non chargé'}
+                  </p>
+                </div>
+              )}
+
               {editingId === post.id && canEdit(post) ? (
 
                 <div className="mt-4 space-y-3">
@@ -610,6 +768,32 @@ export default function ForumDiscussion({
               )}
 
               <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-white/10 pt-3">
+
+                <button
+                  type="button"
+                  aria-pressed={Boolean(likes[post.id]?.liked)}
+                  disabled={busy || !likes[post.id]}
+                  onClick={() => toggleLike(post)}
+                  className={`flex items-center gap-2 text-sm ${
+                    likes[post.id]?.liked
+                      ? 'text-emerald-400'
+                      : 'text-[#e5bb64]'
+                  }`}
+                >
+                  <ThumbsUp size={18} />
+                  {likes[post.id]?.liked ? 'Aimé' : 'J’aime'}
+                  {likes[post.id] ? ` (${likes[post.id].count})` : ''}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy || listening}
+                  onClick={() => replyTo(post)}
+                  className="flex items-center gap-2 text-sm text-[#e5bb64]"
+                >
+                  <Reply size={18} />
+                  Répondre
+                </button>
 
                 {canEdit(post) && editingId !== post.id && (
                   <button
