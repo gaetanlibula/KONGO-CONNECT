@@ -29,14 +29,22 @@ export default function SocialHeader({
         </Link>
 
         <div className="flex items-center gap-2">
-          <Link href="#recherche-a-venir"
-            aria-disabled="true"
-            tabIndex={-1}
-            className="pointer-events-none flex items-center gap-2 rounded-full bg-[#10243c] px-3 py-2 text-sm text-slate-400">
+          <Link href="/recherche"
+            aria-label="Rechercher des membres"
+            className="flex items-center gap-2 rounded-full bg-[#10243c] px-3 py-2 text-sm text-slate-300 hover:bg-white/10">
             <Search size={18} /> Rechercher...
           </Link>
           <Bell size={20} className="text-[#e5bb64]" />
-          <Languages size={20} className="text-[#e5bb64]" />
+          <Link
+            href="/langues"
+            aria-label="Langues et outils vocaux"
+            className="flex items-center gap-2 rounded-xl border border-[#e5bb64]/40 bg-[#10243c] px-3 py-2 text-[#e5bb64] hover:bg-white/10"
+          >
+            <Languages size={22} />
+            <span className="text-xs font-semibold">
+              Langues
+            </span>
+          </Link>
         </div>
       </div>
 
