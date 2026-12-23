@@ -1,11 +1,27 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Search, UserRound, MapPin, Briefcase } from 'lucide-react';
+import { UserRound, MapPin, Briefcase, Mic, Square, Volume2, Send, Languages } from 'lucide-react';
+import { LANGUAGES } from '@/lib/languages';
+import { speakText } from '@/lib/speech';
 import { createClient } from '@/lib/supabase';
 import { COUNTRIES } from '@/lib/countries';
 import { SECTORS } from '@/lib/sectors';
+
+type RecognitionSession = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((event: {
+    results: ArrayLike<ArrayLike<{ transcript: string }>>
+  }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+};
 
 type Member = {
   id: string;
@@ -23,6 +39,79 @@ export default function DirectorySearch() {
   const [term, setTerm] = useState(
     (params.get('q') || '').slice(0, 100)
   );
+  const [language, setLanguage] = useState('fr');
+  const [listening, setListening] = useState(false);
+  const [voiceMessage, setVoiceMessage] = useState('');
+  const recognition = useRef<RecognitionSession | null>(null);
+
+  const locale = LANGUAGES.find(
+    item => item[0] === language
+  )?.[2] || 'fr-FR';
+
+  useEffect(() => {
+    window.speechSynthesis?.getVoices();
+
+    return () => {
+      recognition.current?.abort();
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  function dictate() {
+    if (listening) {
+      recognition.current?.stop();
+      return;
+    }
+
+    const browser = window as unknown as {
+      SpeechRecognition?: new () => RecognitionSession;
+      webkitSpeechRecognition?: new () => RecognitionSession;
+    };
+
+    const Recognition = browser.SpeechRecognition
+      || browser.webkitSpeechRecognition;
+
+    if (!Recognition) {
+      setVoiceMessage('Microphone non compatible avec ce navigateur.');
+      return;
+    }
+
+    window.speechSynthesis?.cancel();
+
+    const session = new Recognition();
+
+    session.lang = locale;
+    session.continuous = false;
+    session.interimResults = false;
+
+    session.onresult = event => {
+      const text = Array.from(event.results)
+        .map(item => item[0].transcript)
+        .join(' ');
+
+      setTerm(text.slice(0, 100));
+      setVoiceMessage('Corrigez le texte si nécessaire, puis envoyez.');
+    };
+
+    session.onend = () => setListening(false);
+
+    session.onerror = () => {
+      setVoiceMessage('Microphone inaccessible ou langue non reconnue.');
+      setListening(false);
+    };
+
+    recognition.current = session;
+
+    try {
+      session.start();
+      setListening(true);
+      setVoiceMessage('Parlez maintenant...');
+    } catch {
+      setListening(false);
+      setVoiceMessage('Impossible de démarrer le microphone.');
+    }
+  }
+
   const [country, setCountry] = useState('');
   const [sector, setSector] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
@@ -32,8 +121,22 @@ export default function DirectorySearch() {
 
   const style = 'w-full rounded-xl border border-white/10 bg-[#071426] p-3 text-white';
 
-  async function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const automaticSearch = useRef('');
+
+  useEffect(() => {
+    const keyword = params.get('q')?.trim();
+
+    if (keyword && automaticSearch.current !== keyword) {
+      automaticSearch.current = keyword;
+      void search(undefined, keyword);
+    }
+  }, [params]);
+
+  async function search(
+    event?: FormEvent<HTMLFormElement>,
+    automaticTerm?: string
+  ) {
+    event?.preventDefault();
     if (loading) return;
 
     setLoading(true);
@@ -55,7 +158,7 @@ export default function DirectorySearch() {
         query = query.contains('sectors', [sector]);
       }
 
-      const keyword = term.trim()
+      const keyword = (automaticTerm ?? term).trim()
         .replace(/[,%_().\\"]/g, ' ')
         .trim();
 
@@ -100,19 +203,79 @@ export default function DirectorySearch() {
   return (
     <div className="space-y-6">
 
-      <form onSubmit={search}
+      <form onSubmit={event => search(event)}
         className="space-y-4 rounded-2xl border border-white/10 bg-[#10243c] p-5">
 
-        <label className="block">
-          Nom, profession ou ville
+        <label className="flex items-center gap-3">
+          <Languages size={23} className="shrink-0 text-[#e5bb64]" />
+          <select
+            aria-label="Langue de recherche"
+            value={language}
+            disabled={listening}
+            onChange={e => setLanguage(e.target.value)}
+            className={style}
+          >
+            {LANGUAGES.map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-[#071426] p-2">
+
           <input
-            className={style + ' mt-2'}
-            placeholder="Rechercher un entrepreneur..."
+            aria-label="Recherche écrite ou vocale"
+            className="min-w-0 flex-1 bg-transparent p-2 text-white outline-none"
+            placeholder="Écrivez ou parlez..."
             value={term}
             maxLength={100}
             onChange={e => setTerm(e.target.value)}
           />
-        </label>
+
+          <button
+            type="button"
+            aria-label="Écouter le texte"
+            title="Écouter"
+            disabled={listening || !term.trim()}
+            onClick={() => speakText(term, locale, 1, setVoiceMessage)}
+            className="shrink-0 p-2 text-[#e5bb64] disabled:opacity-40"
+          >
+            <Volume2 size={22} />
+          </button>
+
+          <button
+            type="button"
+            aria-label={listening ? 'Arrêter le microphone' : 'Parler'}
+            title="Microphone"
+            onClick={dictate}
+            className="shrink-0 p-2 text-[#e5bb64]"
+          >
+            {listening ? <Square size={22} /> : <Mic size={22} />}
+          </button>
+
+          <button
+            type="submit"
+            aria-label="Envoyer la recherche"
+            title="Envoyer"
+            disabled={loading || listening}
+            className="shrink-0 rounded-lg bg-[#e5bb64] p-3 text-[#071426] disabled:opacity-40"
+          >
+            <Send size={20} />
+          </button>
+
+        </div>
+
+        {voiceMessage && (
+          <p role="status" className="text-sm text-[#e5bb64]">
+            {voiceMessage}
+          </p>
+        )}
+
+        {loading && (
+          <p role="status">Recherche en cours...</p>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
@@ -144,14 +307,7 @@ export default function DirectorySearch() {
           </label>
         </div>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5bb64] p-3 font-bold text-[#071426] disabled:opacity-50"
-        >
-          <Search size={20} />
-          {loading ? 'Recherche en cours...' : 'Rechercher'}
-        </button>
+
       </form>
 
       {message && (

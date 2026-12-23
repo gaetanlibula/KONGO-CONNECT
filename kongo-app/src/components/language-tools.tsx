@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Send } from 'lucide-react';
 import { Mic, Volume2, Square, Languages, Copy } from 'lucide-react';
 import { LANGUAGES } from '@/lib/languages';
+import { speakText } from '@/lib/speech';
 
 type VoiceRecognition = {
   lang: string;
@@ -99,39 +100,7 @@ export default function LanguageTools() {
   }
 
   function speak() {
-    if (!content.trim()) return;
-
-    if (!window.speechSynthesis) {
-      setMessage('Lecture audio indisponible.');
-      return;
-    }
-
-    const voices = window.speechSynthesis.getVoices();
-
-    const voice = voices.find(
-      v => v.lang.toLowerCase() === locale.toLowerCase()
-    ) || voices.find(
-      v => v.lang.split('-')[0] === locale.split('-')[0]
-    );
-
-    if (!voice) {
-      setMessage('Aucune voix disponible pour cette langue sur cet appareil.');
-      return;
-    }
-
-    const audio = new SpeechSynthesisUtterance(content);
-
-    audio.lang = locale;
-    audio.voice = voice;
-    audio.rate = speed;
-
-    audio.onerror = () => {
-      setMessage('Impossible de lire ce texte.');
-    };
-
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(audio);
-    setMessage('');
+    speakText(content, locale, speed, setMessage);
   }
 
   async function copyText() {
