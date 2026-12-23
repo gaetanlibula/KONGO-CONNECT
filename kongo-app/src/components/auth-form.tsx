@@ -11,6 +11,13 @@ export default function AuthForm({ initialMode = 'signup' }: { initialMode?: Mod
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const checks = [
+    { label: 'Au moins 8 caractères', valid: password.length >= 8 },
+    { label: 'Une lettre majuscule', valid: /[A-Z]/.test(password) },
+    { label: 'Un chiffre', valid: /[0-9]/.test(password) },
+    { label: 'Un caractère spécial', valid: /[^a-zA-Z0-9]/.test(password) },
+  ];
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -23,7 +30,7 @@ export default function AuthForm({ initialMode = 'signup' }: { initialMode?: Mod
     forgot: 'Recevoir le lien', update: 'Enregistrer mon mot de passe',
   };
   function changeMode(next: Mode) {
-    setMode(next); setMessage(''); setPassword(''); setConfirmation(''); setFailed(false);
+    setShowPassword(false); setMode(next); setMessage(''); setPassword(''); setConfirmation(''); setFailed(false);
   }
   function callback(next = '/espace-membre') {
     const url = new URL('/auth/callback', window.location.origin);
@@ -34,7 +41,7 @@ export default function AuthForm({ initialMode = 'signup' }: { initialMode?: Mod
     event.preventDefault();
     if (loading) return;
     setMessage(''); setFailed(false);
-    if (mode === 'update' && password !== confirmation) {
+    if ((mode === 'signup' || mode === 'update') && password !== confirmation) {
       setFailed(true); setMessage('Les deux mots de passe doivent être identiques.'); return;
     }
     setLoading(true);
@@ -96,16 +103,31 @@ export default function AuthForm({ initialMode = 'signup' }: { initialMode?: Mod
             </div>}
             {mode !== 'forgot' && <div>
               <label htmlFor="password" className="mb-2 block">Mot de passe</label>
-              <input id="password" type="password" required value={password}
+              <input id="password" type={showPassword ? "text" : "password"} required value={password}
                 autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                 minLength={mode === 'signin' ? undefined : 8}
                 onChange={e => setPassword(e.target.value)} className={inputStyle} />
-              {mode !== 'signin' && <p className="mt-2 text-sm text-slate-400">Au moins 8 caractères.</p>}
+              <button type="button"
+                onClick={() => setShowPassword(v => !v)}
+                aria-pressed={showPassword}
+                className="mt-2 text-sm text-[#e5bb64]">
+                {showPassword ? '◉ Masquer le mot de passe' : '◎ Afficher le mot de passe'}
+              </button>
+              {mode !== 'signin' && <ul className="mt-3 space-y-1 text-sm">
+                {checks.map(check => (
+                  <li key={check.label} className={check.valid ? 'text-emerald-400' : 'text-slate-400'}>
+                    {check.valid ? '✓' : '○'} {check.label}
+                  </li>
+                ))}
+              </ul>}
             </div>}
-            {mode === 'update' && <div>
+            {(mode === 'signup' || mode === 'update') && <div>
               <label htmlFor="confirmation" className="mb-2 block">Confirmez le mot de passe</label>
-              <input id="confirmation" type="password" autoComplete="new-password" required minLength={8}
+              <input id="confirmation" type={showPassword ? "text" : "password"} autoComplete="new-password" required minLength={8}
                 value={confirmation} onChange={e => setConfirmation(e.target.value)} className={inputStyle} />
+              {confirmation && <p role="status" className={password === confirmation ? 'mt-2 text-sm text-emerald-400' : 'mt-2 text-sm text-red-400'}>
+                {password === confirmation ? '✓ Les mots de passe correspondent.' : 'Les mots de passe ne correspondent pas.'}
+              </p>}
             </div>}
             <button type="submit" className="w-full rounded-xl bg-[#e5bb64] p-3 font-semibold text-[#071426] disabled:opacity-50">
               {loading ? 'Veuillez patienter…' : labels[mode]}
