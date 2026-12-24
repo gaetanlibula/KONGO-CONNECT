@@ -61,6 +61,13 @@ export function validateForumMedia(
     );
   }
 
+
+  if (mime === 'application/pdf' && isReply) {
+    throw new Error(
+      'Les PDF sont réservés aux publications.'
+    );
+  }
+
   if (file.size === 0) {
     throw new Error('Ce fichier est vide.');
   }
@@ -84,6 +91,44 @@ export type ForumMedia = {
   position: number;
 };
 
+
+async function validateCommentVideo(file: File) {
+  const url = URL.createObjectURL(file);
+
+  try {
+    const duration = await new Promise<number>((resolve, reject) => {
+      const video = document.createElement('video');
+      video.preload = 'metadata';
+
+      const timer = window.setTimeout(() => {
+        video.removeAttribute('src');
+        video.load();
+        reject(new Error('Vidéo illisible.'));
+      }, 10000);
+
+      video.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        resolve(video.duration);
+      };
+
+      video.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('Vidéo illisible.'));
+      };
+
+      video.src = url;
+    });
+
+    if (!Number.isFinite(duration) || duration > 30) {
+      throw new Error(
+        'Une vidéo de commentaire ne doit pas dépasser 30 secondes.'
+      );
+    }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function uploadForumMedia(
   file: File,
   userId: string,
@@ -93,6 +138,10 @@ export async function uploadForumMedia(
   isReply: boolean
 ) {
   const format = validateForumMedia(file, isReply);
+
+  if (isReply && format.mime.startsWith('video/')) {
+    await validateCommentVideo(file);
+  }
 
   if (!Number.isInteger(position) ||
       position < 1 || position > MAX_ATTACHMENTS) {

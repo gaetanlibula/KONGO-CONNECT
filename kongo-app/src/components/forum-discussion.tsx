@@ -7,6 +7,7 @@ import { LANGUAGES } from '@/lib/languages';
 import { Pencil, Check, X, Clock, ThumbsUp, Reply } from 'lucide-react';
 import { speakText } from '@/lib/speech';
 import MediaAttachments from '@/components/media-attachments';
+import EmojiPicker from '@/components/emoji-picker';
 import ForumMediaView from '@/components/forum-media-view';
 import {
   uploadForumMedia,
@@ -325,7 +326,7 @@ export default function ForumDiscussion({
       if (result.error) throw result.error;
 
       setJoined(!joined);
-      setReplyTarget(null); setFiles([]);
+      setReplyTarget(null);
       setLikes({});
       setMessage(joined
         ? 'Vous avez quitté la communauté.'
@@ -339,6 +340,10 @@ export default function ForumDiscussion({
   }
 
   async function sendPost() {
+
+
+
+
 
     if (!joined || busy || listening || recordingVoice) return;
     if (!body.trim() && !files.length) return;
@@ -357,31 +362,35 @@ export default function ForumDiscussion({
     setMessage('');
 
     let postCreated = false;
+    let step = 'Création du message';
 
     try {
       const supabase = createClient();
-      const postId = crypto.randomUUID();
 
-      const { error } = await supabase
+
+      const { data: createdPost, error } = await supabase
         .from('community_posts')
         .insert({
-          id: postId,
           community_id: forumId,
           author_id: userId,
           body: body.trim() || (replyTarget ? 'Commentaire multimédia' : 'Publication multimédia'),
           topic,
           reply_to: replyTarget?.id || null
-        });
+        })
+        .select('id')
+        .single();
 
       if (error) throw error;
 
       postCreated = true;
+      const postId = createdPost.id;
 
       for (let i = 0; i < files.length; i++) {
         setMessage(
           `Envoi du fichier ${i + 1}/${files.length}...`
         );
 
+        step = `Téléversement du fichier ${i + 1}`;
         await uploadForumMedia(
           files[i],
           userId,
@@ -394,13 +403,13 @@ export default function ForumDiscussion({
 
       setBody('');
       setFiles([]);
-      setReplyTarget(null); setFiles([]);
+      setReplyTarget(null);
       setMessage('Publication envoyée.');
       await loadPosts();
 
     } catch (error) {
 
-      console.error('KONGO - Erreur envoi forum', error);
+      console.warn('KONGO - Erreur envoi forum', error);
 
       const details =
         typeof error === 'object' &&
@@ -409,10 +418,12 @@ export default function ForumDiscussion({
           ? String(error.message)
           : String(error);
 
+
+
       if (postCreated) {
         setBody('');
         setFiles([]);
-        setReplyTarget(null); setFiles([]);
+        setReplyTarget(null);
         setMessage(
           'Message publié, mais un ou plusieurs fichiers ' +
           'n’ont pas été envoyés. Détail : ' + details
@@ -431,13 +442,12 @@ export default function ForumDiscussion({
     if (!joined || busy || listening || recordingVoice) return;
 
     setFiles([]);
+    setExpandedThreads(old => ({
+      ...old,
+      [post.id]: true
+    }));
     setReplyTarget(post);
-    composerRef.current?.focus();
 
-    composerRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center'
-    });
   }
 
   async function toggleLike(post: Post) {
@@ -572,6 +582,478 @@ export default function ForumDiscussion({
     }
   }
 
+  useEffect(() => {
+    if (replyTarget) {
+      composerRef.current?.focus();
+    }
+  }, [replyTarget]);
+
+
+
+  const [expandedThreads, setExpandedThreads] =
+    useState<Record<string, boolean>>({});
+
+  function toggleThread(id: string) {
+    setExpandedThreads(old => ({
+      ...old,
+      [id]: !old[id]
+    }));
+  }
+
+  function threadVisible(post: Post) {
+    const visited = new Set<string>([post.id]);
+    let parentId = post.reply_to;
+
+    while (parentId) {
+      if (visited.has(parentId)) return true;
+      visited.add(parentId);
+
+      const parent = posts.find(p => p.id === parentId);
+
+      if (!parent) return true;
+      if (!expandedThreads[parent.id]) return false;
+
+      parentId = parent.reply_to;
+    }
+
+    return true;
+  }
+
+  function orderedThreads() {
+    const result: { post: Post; depth: number }[] = [];
+    const visited = new Set<string>();
+    const ids = new Set(posts.map(p => p.id));
+
+    function visit(post: Post, depth: number) {
+      if (visited.has(post.id)) return;
+      visited.add(post.id);
+      result.push({ post, depth });
+
+      posts
+        .filter(p => p.reply_to === post.id)
+        .sort((a, b) =>
+          Date.parse(a.created_at) - Date.parse(b.created_at)
+        )
+        .forEach(child =>
+          visit(child, Math.min(depth + 1, 2))
+        );
+    }
+
+    posts
+      .filter(p => !p.reply_to || !ids.has(p.reply_to))
+      .forEach(post => visit(post, 0));
+
+    posts.forEach(post => visit(post, 0));
+
+    return result;
+  }
+
+
+  const [reactions, setReactions] = useState<
+    Record<string, {
+      counts: Record<string, number>;
+      mine: string | null;
+    }>
+  >({});
+
+  const [reactionMenu, setReactionMenu] =
+    useState<string | null>(null);
+
+  const reactionOptions = [
+    ['like', '👍', 'J’aime'],
+    ['dislike', '👎', 'Je n’aime pas'],
+    ['love', '❤️', 'J’adore'],
+    ['laugh', '😂', 'Haha'],
+    ['wow', '😮', 'Surprise'],
+    ['sad', '😢', 'Triste'],
+    ['angry', '😡', 'En colère'],
+    ['clap', '👏', 'Bravo']
+  ] as const;
+
+  const loadReactions = useCallback(async () => {
+    if (!posts.length) {
+      setReactions({});
+      return;
+    }
+
+    const client = createClient();
+
+    const entries = await Promise.all(posts.map(async post => {
+      const results = await Promise.all(
+        ['like', 'dislike', 'love', 'laugh',
+         'wow', 'sad', 'angry', 'clap'].map(async type => {
+          const { count, error } = await client
+            .from('community_post_likes')
+            .select('post_id', { count: 'exact', head: true })
+            .eq('post_id', post.id)
+            .eq('reaction', type);
+
+          if (error) throw error;
+
+          return [type, count || 0] as const;
+        })
+      );
+
+      const { data, error } = await client
+        .from('community_post_likes')
+        .select('reaction')
+        .eq('post_id', post.id)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      return [post.id, {
+        counts: Object.fromEntries(results),
+        mine: data?.reaction || null
+      }] as const;
+    }));
+
+    setReactions(Object.fromEntries(entries));
+  }, [posts, userId]);
+
+  useEffect(() => {
+    if (joined) {
+      void loadReactions().catch(() =>
+        setMessage('Réactions indisponibles.')
+      );
+    }
+  }, [joined, loadReactions]);
+
+  async function chooseReaction(post: Post, type: string) {
+    if (busy || !joined || !reactions[post.id]) return;
+
+    setBusy(true);
+    setReactionMenu(null);
+
+    try {
+      const client = createClient();
+      const previous = reactions[post.id].mine;
+
+
+      const result = previous === type
+        ? await client
+            .from('community_post_likes')
+            .delete()
+            .eq('post_id', post.id)
+            .eq('user_id', userId)
+        : previous
+          ? await client
+              .from('community_post_likes')
+              .update({ reaction: type })
+              .eq('post_id', post.id)
+              .eq('user_id', userId)
+          : await client
+              .from('community_post_likes')
+              .insert({
+                post_id: post.id,
+                user_id: userId,
+                reaction: type
+              });
+
+      if (result.error) throw result.error;
+
+    } catch {
+      setMessage('Impossible de modifier la réaction.');
+    } finally {
+      try {
+        await loadReactions();
+      } catch {
+        setMessage('Impossible d’actualiser les réactions.');
+      }
+      setBusy(false);
+    }
+  }
+
+  function countComments(id: string) {
+    const visited = new Set<string>([id]);
+
+    function visit(parent: string): number {
+      let total = 0;
+
+      for (const post of posts) {
+        if (post.reply_to !== parent ||
+            visited.has(post.id)) continue;
+
+        visited.add(post.id);
+        total += 1 + visit(post.id);
+      }
+
+      return total;
+    }
+
+    return visit(id);
+  }
+
+  function renderReactions(post: Post) {
+    const state = reactions[post.id];
+    const counts = state?.counts || {};
+
+    const selected = reactionOptions.find(
+      option => option[0] === state?.mine
+    );
+
+    return (
+      <div className="relative flex flex-wrap items-center gap-2">
+
+        <button
+          type="button"
+          disabled={busy || !state}
+          onClick={() => chooseReaction(post, state?.mine || 'like')}
+          className="text-sm text-[#e5bb64]"
+        >
+          {selected?.[1] || '👍'} {selected?.[2] || 'J’aime'}
+        </button>
+
+        <button
+          type="button"
+          disabled={busy || !state}
+          aria-label="Choisir une réaction"
+          aria-expanded={reactionMenu === post.id}
+          onClick={() => setReactionMenu(
+            reactionMenu === post.id ? null : post.id
+          )}
+          className="rounded-lg bg-[#071426] px-2 py-1"
+        >
+          😊
+        </button>
+
+        {reactionOptions
+          .filter(([type]) => (counts[type] || 0) > 0)
+          .map(([type, emoji]) => (
+            <span key={type} className="text-xs text-slate-300">
+              {emoji} {counts[type]}
+            </span>
+          ))}
+
+        {reactionMenu === post.id && (
+          <div className="w-full rounded-xl border border-white/10 bg-[#071426] p-2">
+            {reactionOptions.map(([type, emoji, label]) => (
+              <button
+                key={type}
+                type="button"
+                disabled={busy}
+                aria-label={label}
+                title={label}
+                onClick={() => chooseReaction(post, type)}
+                className="rounded-lg p-2 text-xl hover:bg-white/10"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+
+  const [reportTarget, setReportTarget] =
+    useState<Post | null>(null);
+
+  const [reportReason, setReportReason] = useState('');
+
+  async function submitReport() {
+    if (!reportTarget || busy ||
+        reportReason.trim().length < 5) return;
+
+    setBusy(true);
+
+    try {
+      const client = createClient();
+
+      const { error } = await client
+        .from('reports')
+        .insert({
+          reporter_id: userId,
+          target_type: 'community_post',
+          target_id: reportTarget.id,
+          reason: reportReason.trim()
+        });
+
+      if (error) throw error;
+
+      setReportTarget(null);
+      setReportReason('');
+      setMessage('Signalement transmis à la modération.');
+
+    } catch {
+      setMessage('Impossible de transmettre le signalement.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function renderReport(post: Post) {
+    return (
+      <details className="relative">
+        <summary
+          aria-label="Options"
+          className="cursor-pointer list-none px-3 text-xl text-[#e5bb64]"
+        >
+          ⋯
+        </summary>
+
+        <div className="rounded-xl bg-[#071426] p-3 space-y-2">
+
+          {post.author_id === userId && canEdit(post) && (
+            <button type="button"
+              disabled={busy}
+              className="block text-[#e5bb64]"
+              onClick={() => {
+                setEditingId(post.id);
+                setEditBody(post.body);
+              }}>
+              Modifier
+            </button>
+          )}
+
+          {post.author_id === userId && (
+            <button type="button"
+              disabled={busy}
+              className="block text-red-400"
+              onClick={() => deletePost(post.id)}>
+              Supprimer
+            </button>
+          )}
+
+          <button type="button"
+            disabled={busy}
+            className="block text-[#e5bb64]"
+            onClick={() => {
+              setReportTarget(post);
+              setReportReason('');
+            }}>
+            Signaler
+          </button>
+        </div>
+      </details>
+    );
+  }
+
+  function renderComposer() {
+    return (
+<div className="rounded-2xl border border-white/10 bg-[#10243c] p-4">
+
+            {!replyTarget && (<label className="mb-3 flex items-center gap-3">
+              <Languages size={22} className="text-[#e5bb64]" />
+
+              <select
+                aria-label="Langue de dictée et lecture"
+                value={language}
+                disabled={listening || busy}
+                onChange={e => setLanguage(e.target.value)}
+                className="w-full rounded-xl bg-[#071426] p-3 text-white"
+              >
+                {LANGUAGES.map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>)}
+
+            {replyTarget && (
+              <div className="mb-3 flex items-start gap-3 rounded-xl border-l-4 border-[#e5bb64] bg-[#071426] p-3">
+
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-[#e5bb64]">
+                    Réponse à {replyTarget.authorName || 'un membre'}
+                  </p>
+
+                  <p className="mt-1 line-clamp-2 text-sm text-slate-400">
+                    {replyTarget.body}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy || listening || recordingVoice}
+                  aria-label="Annuler la réponse"
+                  onClick={() => {
+                    setReplyTarget(null);
+                    setBody('');
+                    setFiles([]);
+                  }}
+                  className="text-slate-300"
+                >
+                  <X size={20} />
+                </button>
+
+              </div>
+            )}
+
+            <textarea
+              ref={composerRef}
+              value={body}
+              onChange={e => setBody(e.target.value)}
+              disabled={busy}
+              rows={replyTarget ? 1 : 2}
+              maxLength={10000}
+              spellCheck={true}
+              placeholder={replyTarget
+                ? "Écrire un commentaire..."
+                : "Partagez votre expérience ou posez une question..."}
+              className="w-full rounded-xl bg-[#071426] p-4 text-white"
+            />
+
+            <MediaAttachments
+              files={files}
+              onChange={setFiles}
+              isReply={Boolean(replyTarget)}
+              recording={recordingVoice}
+              onRecordingChange={setRecordingVoice}
+              disabled={busy || listening}
+              onError={setMessage}
+            />
+
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+
+              <EmojiPicker
+                disabled={busy || listening || recordingVoice}
+                onSelect={emoji => {
+                  setBody(old => (old + emoji).slice(0, 10000));
+                  composerRef.current?.focus();
+                }}
+              />
+
+              <button
+                type="button"
+                aria-label="Écouter mon texte"
+                disabled={!body.trim() || listening}
+                onClick={() => speakText(body, locale, 1, setMessage)}
+                className="p-2 text-[#e5bb64] disabled:opacity-40"
+              >
+                <Volume2 size={24} />
+              </button>
+
+              <button
+                type="button"
+                aria-label={listening ? 'Arrêter la dictée' : 'Dicter'}
+                disabled={busy || recordingVoice}
+                onClick={dictate}
+                className="p-2 text-[#e5bb64]"
+              >
+                {listening ? <Square size={24} /> : <Mic size={24} />}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || listening || recordingVoice || (!body.trim() && !files.length)}
+                aria-label="Envoyer le message"
+                onClick={sendPost}
+                className="flex items-center gap-2 rounded-xl bg-[#e5bb64] px-4 py-3 font-bold text-[#071426] disabled:opacity-40"
+              >
+                <Send size={20} />
+                {!replyTarget && "Envoyer"}
+              </button>
+
+            </div>
+
+          </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
 
@@ -605,7 +1087,7 @@ export default function ForumDiscussion({
                 onClick={() => {
                   setPosts([]);
                   setLikes({});
-                  setReplyTarget(null); setFiles([]);
+                  setReplyTarget(null);
                   cancelEdit();
                   setTopic(code);
                 }}
@@ -621,109 +1103,7 @@ export default function ForumDiscussion({
 
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#10243c] p-4">
-
-            <label className="mb-3 flex items-center gap-3">
-              <Languages size={22} className="text-[#e5bb64]" />
-
-              <select
-                aria-label="Langue de dictée et lecture"
-                value={language}
-                disabled={listening || busy}
-                onChange={e => setLanguage(e.target.value)}
-                className="w-full rounded-xl bg-[#071426] p-3 text-white"
-              >
-                {LANGUAGES.map(([code, name]) => (
-                  <option key={code} value={code}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {replyTarget && (
-              <div className="mb-3 flex items-start gap-3 rounded-xl border-l-4 border-[#e5bb64] bg-[#071426] p-3">
-
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-[#e5bb64]">
-                    Réponse à {replyTarget.authorName || 'un membre'}
-                  </p>
-
-                  <p className="mt-1 line-clamp-2 text-sm text-slate-400">
-                    {replyTarget.body}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={busy || listening || recordingVoice}
-                  aria-label="Annuler la réponse"
-                  onClick={() => setReplyTarget(null)}
-                  className="text-slate-300"
-                >
-                  <X size={20} />
-                </button>
-
-              </div>
-            )}
-
-            <textarea
-              ref={composerRef}
-              value={body}
-              onChange={e => setBody(e.target.value)}
-              disabled={busy}
-              rows={4}
-              maxLength={10000}
-              spellCheck={true}
-              placeholder="Partagez votre expérience ou posez une question..."
-              className="w-full rounded-xl bg-[#071426] p-4 text-white"
-            />
-
-            <MediaAttachments
-              files={files}
-              onChange={setFiles}
-              isReply={Boolean(replyTarget)}
-              recording={recordingVoice}
-              onRecordingChange={setRecordingVoice}
-              disabled={busy || listening}
-              onError={setMessage}
-            />
-
-            <div className="mt-3 flex items-center justify-end gap-4">
-
-              <button
-                type="button"
-                aria-label="Écouter mon texte"
-                disabled={!body.trim() || listening}
-                onClick={() => speakText(body, locale, 1, setMessage)}
-                className="p-2 text-[#e5bb64] disabled:opacity-40"
-              >
-                <Volume2 size={24} />
-              </button>
-
-              <button
-                type="button"
-                aria-label={listening ? 'Arrêter la dictée' : 'Dicter'}
-                disabled={busy || recordingVoice}
-                onClick={dictate}
-                className="p-2 text-[#e5bb64]"
-              >
-                {listening ? <Square size={24} /> : <Mic size={24} />}
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || listening || recordingVoice || (!body.trim() && !files.length)}
-                onClick={sendPost}
-                className="flex items-center gap-2 rounded-xl bg-[#e5bb64] px-4 py-3 font-bold text-[#071426] disabled:opacity-40"
-              >
-                <Send size={20} />
-                Envoyer
-              </button>
-
-            </div>
-
-          </div>
+          {!replyTarget && renderComposer()}
 
           <div className="flex items-center justify-between">
 
@@ -744,9 +1124,10 @@ export default function ForumDiscussion({
 
           </div>
 
-          {posts.map(post => (
+          {orderedThreads().filter(({ post }) => threadVisible(post)).map(({ post, depth }) => (
 
             <article key={post.id}
+              style={{ marginLeft: depth * 12 }}
               className="rounded-2xl border border-white/10 bg-[#10243c] p-4">
 
               <div className="flex items-center justify-between gap-3">
@@ -841,23 +1222,43 @@ export default function ForumDiscussion({
 
               <ForumMediaView postId={post.id} />
 
-              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-white/10 pt-3">
+        {reportTarget?.id === post.id && (
+          <div className="mt-3 space-y-3 rounded-xl bg-[#071426] p-4">
 
-                <button
-                  type="button"
-                  aria-pressed={Boolean(likes[post.id]?.liked)}
-                  disabled={busy || !likes[post.id]}
-                  onClick={() => toggleLike(post)}
-                  className={`flex items-center gap-2 text-sm ${
-                    likes[post.id]?.liked
-                      ? 'text-emerald-400'
-                      : 'text-[#e5bb64]'
-                  }`}
-                >
-                  <ThumbsUp size={18} />
-                  {likes[post.id]?.liked ? 'Aimé' : 'J’aime'}
-                  {likes[post.id] ? ` (${likes[post.id].count})` : ''}
-                </button>
+            <h3 className="font-bold text-[#e5bb64]">
+              Signaler ce contenu
+            </h3>
+
+            <textarea
+              value={reportReason}
+              onChange={e => setReportReason(e.target.value)}
+              maxLength={2000}
+              rows={3}
+              placeholder="Plagiat, fraude, harcèlement ou autre motif..."
+              className="w-full rounded-lg bg-[#10243c] p-3 text-white"
+            />
+
+            <div className="flex gap-3">
+              <button type="button"
+                disabled={busy || reportReason.trim().length < 5}
+                onClick={submitReport}
+                className="rounded-lg bg-[#e5bb64] px-3 py-2 text-[#071426] disabled:opacity-40">
+                Envoyer
+              </button>
+
+              <button type="button"
+                disabled={busy}
+                onClick={() => setReportTarget(null)}>
+                Annuler
+              </button>
+            </div>
+          </div>
+        )}
+
+              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-white/10 pt-2">
+
+                {renderReactions(post)}
+{renderReport(post)}
 
                 <button
                   type="button"
@@ -866,7 +1267,8 @@ export default function ForumDiscussion({
                   className="flex items-center gap-2 text-sm text-[#e5bb64]"
                 >
                   <Reply size={18} />
-                  Répondre
+                  {post.reply_to ? 'Répondre' : 'Commenter'}
+                  ({countComments(post.id)})
                 </button>
 
                 {canEdit(post) && editingId !== post.id && (
@@ -894,19 +1296,47 @@ export default function ForumDiscussion({
                   Écouter
                 </button>
 
+                {/* EMOJIS_ACTION_POST */}
+                <EmojiPicker
+                  disabled={busy || listening || recordingVoice}
+                  onSelect={emoji => {
+                    if (replyTarget?.id !== post.id) {
+                      replyTo(post);
+                      setBody(emoji);
+                    } else {
+                      setBody(old =>
+                        (old + emoji).slice(0, 10000)
+                      );
+                    }
+                  }}
+                />
+
+
               </div>
 
-              {canEdit(post) && (
-                <p className="mt-3 flex items-center gap-2 text-xs text-slate-400">
-                  <Clock size={15} />
-                  Modification possible pendant {formatRemaining(post)}
-                </p>
+
+
+
+
+
+              {countComments(post.id) > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={Boolean(expandedThreads[post.id])}
+                  disabled={busy || recordingVoice || Boolean(replyTarget)}
+                  onClick={() => toggleThread(post.id)}
+                  className="mt-3 w-full rounded-lg bg-[#071426] px-3 py-2 text-left text-sm text-[#e5bb64]"
+                >
+                  {expandedThreads[post.id]
+                    ? 'Masquer les réponses'
+                    : `Voir les ${countComments(post.id)} commentaires et réponses`}
+                </button>
               )}
 
-              {post.author_id === userId && !canEdit(post) && (
-                <p className="mt-3 text-xs text-slate-400">
-                  Délai de modification expiré.
-                </p>
+              {replyTarget?.id === post.id && (
+                <div className="mt-3">
+                  {renderComposer()}
+                </div>
               )}
 
             </article>

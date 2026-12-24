@@ -73,11 +73,11 @@ export default function MediaAttachments({
       icon: Video,
       accept: 'video/mp4,video/webm'
     },
-    {
+    ...(!isReply ? [{
       label: 'PDF',
       icon: FileText,
       accept: 'application/pdf'
-    },
+    }] : []),
     ...(isReply ? [{
       label: 'Audio',
       icon: AudioLines,
@@ -86,7 +86,7 @@ export default function MediaAttachments({
   ];
 
   return (
-    <div className="mt-3 space-y-3">
+    <div className="mt-1 space-y-2">
 
       <button
         type="button"
@@ -95,10 +95,10 @@ export default function MediaAttachments({
         aria-expanded={expanded}
         aria-label="Ajouter une pièce jointe"
         className="inline-flex items-center justify-center
-          rounded-full bg-[#071426] p-3
+          rounded-full bg-[#071426] p-2
           text-[#e5bb64] disabled:opacity-40"
       >
-        {expanded ? <X size={24} /> : <Plus size={24} />}
+        {expanded ? <X size={20} /> : <Plus size={20} />}
       </button>
 
       {expanded && (
@@ -139,7 +139,7 @@ export default function MediaAttachments({
 
       )}
 
-      {expanded && isReply && (
+      {isReply && (
         <VoiceRecorder
           disabled={disabled || files.length >= MAX_ATTACHMENTS}
           onError={onError}
