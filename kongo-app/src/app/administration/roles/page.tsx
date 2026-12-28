@@ -157,7 +157,7 @@ async function RolesContent() {
               className="mb-2 rounded-xl bg-[#071426] p-3">
 
               <p className="font-bold text-[#e5bb64]">
-                {entry.action === 'appointed' ? 'Nomination' : 'Révocation'}
+                {entry.action.includes('appointed') ? 'Nomination' : 'Révocation'}
               </p>
 
               <p>{names.get(entry.target_id) || 'Compte non affiché'}</p>

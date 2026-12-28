@@ -110,6 +110,24 @@ export default function SocialNavigation() {
           )}
         </div>
       )}
+
+      {adminRole === 'principal_admin' && (
+        <Link href="/administration/moderateurs"
+          className="block p-3 text-center font-bold text-[#e5bb64]">
+          Gérer les modérateurs
+        </Link>
+      )}
+      {adminRole === 'moderator' && (
+        <Link href="/moderation"
+          className="block p-3 text-center font-bold text-[#e5bb64]">
+          Modération nationale
+        </Link>
+      )}
+
+      <Link href="/projets"
+        className="block p-3 text-center font-bold text-[#e5bb64]">
+        Projets et opportunités
+      </Link>
     </nav>
   );
 }
