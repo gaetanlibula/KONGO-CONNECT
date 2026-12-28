@@ -12,7 +12,7 @@ const items = [
   { label: 'Réseau', href: '/reseau', icon: Users, ready: true },
   { label: 'Forums', href: '/forums', icon: MessagesSquare, ready: true },
   { label: 'Investisseurs', href: '/investisseurs', icon: Handshake, ready: true },
-  { label: 'Publier', href: '/publier', icon: CirclePlus, ready: false },
+  { label: 'Publier', href: '/publier', icon: CirclePlus, ready: true },
   { label: 'Messages', href: '/messages', icon: MessageCircle, ready: false },
 ];
 
