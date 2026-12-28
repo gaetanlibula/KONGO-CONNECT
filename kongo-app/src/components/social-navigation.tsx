@@ -128,6 +128,16 @@ export default function SocialNavigation() {
         className="block p-3 text-center font-bold text-[#e5bb64]">
         Projets et opportunités
       </Link>
+
+      <Link href="/suivi"
+        className="block p-3 text-center font-bold text-[#e5bb64]">
+        Suivi Premium des projets
+      </Link>
+
+      <Link href="/paiements"
+        className="block p-3 text-center font-bold text-[#e5bb64]">
+        Paiements et abonnements
+      </Link>
     </nav>
   );
 }

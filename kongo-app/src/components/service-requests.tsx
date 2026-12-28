@@ -17,6 +17,7 @@ const labels: Record<string, string> = {
   submitted: 'Demande envoyée',
   reviewing: 'En cours d’étude',
   quote_ready: 'Devis disponible',
+  quote_accepted: 'Devis accepté — paiement en attente',
   closed: 'Clôturée',
   cancelled: 'Annulée'
 };

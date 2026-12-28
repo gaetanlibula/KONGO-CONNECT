@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase';
+import CallControls from '@/components/call-controls';
 import { Search, Send, Users, MessageCircle } from 'lucide-react';
 
 type Member = {
@@ -200,6 +201,11 @@ export default function Messaging({ userId }: { userId: string }) {
 
   return (
     <div className="space-y-4">
+      <CallControls
+        userId={userId}
+        conversationId={active}
+        isGroup={Boolean(conversations.find(c=>c.id===active)?.is_group)}
+      />
       {status && (
         <p role="status" className="text-sm text-[#e5bb64]">
           {status}

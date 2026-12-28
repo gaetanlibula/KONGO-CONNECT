@@ -172,17 +172,18 @@ async function AdminContent() {
               <p>{m.location}</p>
               <p className="whitespace-pre-wrap">{m.details}</p>
 
-              <select name="status" defaultValue={m.status}
+              <select name="status" defaultValue={m.status} disabled={m.status==="quote_accepted"}
                 className="w-full rounded-xl bg-[#10243c] p-3">
                 <option value="submitted">Nouvelle demande</option>
                 <option value="reviewing">En étude</option>
                 <option value="quote_ready">Devis disponible</option>
+<option value="quote_accepted">Devis accepté</option>
                 <option value="closed">Clôturée</option>
                 <option value="cancelled">Annulée</option>
               </select>
 
               <input
-                name="quote"
+                name="quote" disabled={m.status==="quote_accepted"}
                 type="number"
                 min="0"
                 step="0.01"
@@ -191,13 +192,13 @@ async function AdminContent() {
                 className="w-full rounded-xl bg-[#10243c] p-3"/>
 
               <input
-                name="currency"
+                name="currency" disabled={m.status==="quote_accepted"}
                 maxLength={3}
                 placeholder="Devise, ex. USD"
                 defaultValue={m.quote_currency ?? ''}
                 className="w-full rounded-xl bg-[#10243c] p-3"/>
 
-              <button className="rounded-xl bg-[#e5bb64] p-3 font-bold text-[#071426]">
+              <button disabled={m.status==="quote_accepted"} className="rounded-xl bg-[#e5bb64] p-3 font-bold text-[#071426]">
                 Enregistrer la décision
               </button>
             </form>
