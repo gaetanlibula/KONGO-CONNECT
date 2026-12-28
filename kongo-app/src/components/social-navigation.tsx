@@ -13,7 +13,7 @@ const items = [
   { label: 'Forums', href: '/forums', icon: MessagesSquare, ready: true },
   { label: 'Investisseurs', href: '/investisseurs', icon: Handshake, ready: true },
   { label: 'Publier', href: '/publier', icon: CirclePlus, ready: true },
-  { label: 'Messages', href: '/messages', icon: MessageCircle, ready: false },
+  { label: 'Messages', href: '/messages', icon: MessageCircle, ready: true },
 ];
 
 export default function SocialNavigation() {
@@ -47,6 +47,17 @@ export default function SocialNavigation() {
             </div>
           );
         })}
+      </div>
+
+      <div className="mx-auto flex max-w-5xl justify-center gap-4 border-t border-white/10 p-3">
+        <Link href="/protect"
+          className="rounded-xl bg-[#071426] px-4 py-2 text-sm font-bold text-[#e5bb64]">
+          KONGO PROTECT
+        </Link>
+        <Link href="/partage"
+          className="rounded-xl bg-[#071426] px-4 py-2 text-sm font-bold text-[#e5bb64]">
+          KONGO PARTAGE
+        </Link>
       </div>
     </nav>
   );

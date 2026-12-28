@@ -70,6 +70,7 @@ export default function ForumDiscussion({
   const [files, setFiles] = useState<File[]>([]);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [busy, setBusy] = useState(false);
+  const sendingRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -345,7 +346,7 @@ export default function ForumDiscussion({
 
 
 
-    if (!joined || busy || listening || recordingVoice) return;
+    if (!joined || busy || listening || recordingVoice || sendingRef.current) return;
     if (!body.trim() && !files.length) return;
 
     try {
@@ -358,6 +359,7 @@ export default function ForumDiscussion({
       return;
     }
 
+    sendingRef.current = true;
     setBusy(true);
     setMessage('');
 
@@ -433,6 +435,7 @@ export default function ForumDiscussion({
         setMessage('Envoi impossible : ' + details);
       }
     } finally {
+      sendingRef.current = false;
       setBusy(false);
     }
   }
@@ -442,10 +445,7 @@ export default function ForumDiscussion({
     if (!joined || busy || listening || recordingVoice) return;
 
     setFiles([]);
-    setExpandedThreads(old => ({
-      ...old,
-      [post.id]: true
-    }));
+
     setReplyTarget(post);
 
   }
@@ -589,35 +589,6 @@ export default function ForumDiscussion({
   }, [replyTarget]);
 
 
-
-  const [expandedThreads, setExpandedThreads] =
-    useState<Record<string, boolean>>({});
-
-  function toggleThread(id: string) {
-    setExpandedThreads(old => ({
-      ...old,
-      [id]: !old[id]
-    }));
-  }
-
-  function threadVisible(post: Post) {
-    const visited = new Set<string>([post.id]);
-    let parentId = post.reply_to;
-
-    while (parentId) {
-      if (visited.has(parentId)) return true;
-      visited.add(parentId);
-
-      const parent = posts.find(p => p.id === parentId);
-
-      if (!parent) return true;
-      if (!expandedThreads[parent.id]) return false;
-
-      parentId = parent.reply_to;
-    }
-
-    return true;
-  }
 
   function orderedThreads() {
     const result: { post: Post; depth: number }[] = [];
@@ -987,6 +958,11 @@ export default function ForumDiscussion({
               ref={composerRef}
               value={body}
               onChange={e => setBody(e.target.value)}
+              onKeyDown={e => {
+                if (!replyTarget || e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (!e.repeat) void sendPost();
+              }}
               disabled={busy}
               rows={replyTarget ? 1 : 2}
               maxLength={10000}
@@ -1124,7 +1100,7 @@ export default function ForumDiscussion({
 
           </div>
 
-          {orderedThreads().filter(({ post }) => threadVisible(post)).map(({ post, depth }) => (
+          {orderedThreads().map(({ post, depth }) => (
 
             <article key={post.id}
               style={{ marginLeft: depth * 12 }}
@@ -1319,19 +1295,7 @@ export default function ForumDiscussion({
 
 
 
-              {countComments(post.id) > 0 && (
-                <button
-                  type="button"
-                  aria-expanded={Boolean(expandedThreads[post.id])}
-                  disabled={busy || recordingVoice || Boolean(replyTarget)}
-                  onClick={() => toggleThread(post.id)}
-                  className="mt-3 w-full rounded-lg bg-[#071426] px-3 py-2 text-left text-sm text-[#e5bb64]"
-                >
-                  {expandedThreads[post.id]
-                    ? 'Masquer les réponses'
-                    : `Voir les ${countComments(post.id)} commentaires et réponses`}
-                </button>
-              )}
+
 
               {replyTarget?.id === post.id && (
                 <div className="mt-3">
