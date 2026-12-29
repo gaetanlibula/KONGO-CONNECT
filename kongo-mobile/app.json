@@ -40,11 +40,13 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "KONGO CONNECT utilise les photos et vid\u00e9os que vous choisissez pour vos publications.",
+          "photosPermission": "KONGO CONNECT utilise les photos et vidéos que vous choisissez pour vos publications.",
           "cameraPermission": "KONGO CONNECT utilise votre camera pour les appels video.",
           "microphonePermission": "KONGO CONNECT utilise votre microphone pour les appels audio et video."
         }
-      ]
+      ],
+      "expo-audio",
+      "expo-sharing"
     ]
   }
 }

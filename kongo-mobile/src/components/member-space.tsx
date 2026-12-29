@@ -1,4 +1,5 @@
 import NativeCalls from './native-calls';
+import {VoiceComposer,VoicePlayer} from './voice-messages';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -47,6 +48,8 @@ type Row = {
   country_code?: string;
   author_id?: string;
   sender_id?: string;
+  voice_path?: string | null;
+  voice_seconds?: number | null;
   created_at?: string;
   read_at?: string | null;
   media_kind?: string | null;
@@ -131,7 +134,7 @@ function Screen({
 
         } else if (detail?.kind==='chat') {
           result=await supabase.from('messages')
-            .select('id,sender_id,body,created_at')
+            .select('id,sender_id,body,created_at,voice_path,voice_seconds')
             .eq('conversation_id',detail.id)
             .order('created_at',{ascending:false})
             .limit(100);
@@ -229,6 +232,40 @@ function Screen({
     return ()=>{active=false;};
 
   },[uid,tab,detail?.id,detail?.kind,refresh]);
+
+  const chatId=detail?.kind==='chat'?detail.id:null;
+
+  useEffect(()=>{
+    if(!chatId) return;
+
+    const channel=supabase
+      .channel('mobile-chat-'+uid+'-'+chatId)
+      .on(
+        'postgres_changes',
+        {
+          event:'INSERT',
+          schema:'public',
+          table:'messages',
+          filter:'conversation_id=eq.'+chatId
+        },
+        ()=>setRefresh(n=>n+1)
+      )
+      .subscribe();
+
+    return ()=>{
+      void supabase.removeChannel(channel);
+    };
+  },[uid,chatId]);
+
+  useEffect(()=>{
+    if(tab!=='notifications' || detail) return;
+
+    const timer=setInterval(()=>{
+      setRefresh(n=>n+1);
+    },30000);
+
+    return ()=>clearInterval(timer);
+  },[tab,detail]);
 
   async function execute(
     action:()=>PromiseLike<{error:unknown}>,
@@ -384,6 +421,15 @@ function Screen({
         </View>
       )}
 
+      {detail?.kind==='chat' && (
+        <VoiceComposer
+          key={detail.id}
+          uid={uid}
+          conversationId={detail.id}
+          onSent={()=>setRefresh(n=>n+1)}
+        />
+      )}
+
       {tab==='feed' && !detail && (
         <FeedMediaComposer
           uid={uid}
@@ -432,7 +478,16 @@ function Screen({
               {!!row.headline && <Text style={s.body}>{row.headline}</Text>}
               {!!row.sector && <Text style={s.small}>{row.sector}</Text>}
               {!!row.city && <Text style={s.small}>{row.city}</Text>}
-              {!!row.body && <Text style={s.body}>{row.body}</Text>}
+              {row.voice_path &&
+                typeof row.voice_seconds==='number' ? (
+                <VoicePlayer
+                  messageId={row.id}
+                  path={row.voice_path}
+                  seconds={row.voice_seconds}
+                />
+              ) : (
+                !!row.body && <Text style={s.body}>{row.body}</Text>
+              )}
 
               {!!row.description && (
                 <Text style={s.body}>{row.description}</Text>

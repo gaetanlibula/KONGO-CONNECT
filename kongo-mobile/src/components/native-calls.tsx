@@ -1,3 +1,4 @@
+import {claimMicrophone,releaseMicrophone} from '../lib/microphone-lock';
 import {useEffect,useRef,useState} from 'react';
 import {
   AppState,
@@ -95,6 +96,7 @@ export default function NativeCalls({
 
   function release() {
     generation.current++;
+    releaseMicrophone('call');
 
     if(pc.current) {
       try {pc.current.close();} catch {}
@@ -171,6 +173,7 @@ export default function NativeCalls({
   }
 
   async function createPeer(c:Call,version:number) {
+    if(!claimMicrophone('call')) throw new Error('Microphone occupe');
     await permissions(c.kind==='video');
 
     if(generation.current!==version) throw new Error();

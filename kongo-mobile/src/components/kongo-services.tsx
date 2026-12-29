@@ -9,6 +9,7 @@ import {
   View
 } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { downloadVault } from '../lib/vault-download';
 
 type Service =
   | 'descente'
@@ -22,7 +23,7 @@ type Card = {
   id:string;
   title:string;
   body:string;
-  action?:'profile'|'project'|'revoke';
+  action?:'profile'|'project'|'revoke'|'download';
   target?:string;
 };
 
@@ -242,6 +243,8 @@ export default function KongoServices({uid}:{uid:string}) {
             result.push({
               id:d.id,
               title:d.filename,
+              action:'download',
+              target:d.id,
               body:`Document personnel — ${Math.ceil(Number(d.file_size)/1024)} Ko`
                 +'\n'+date(d.created_at)
             });
@@ -266,6 +269,36 @@ export default function KongoServices({uid}:{uid:string}) {
               action:g.owner_id===uid && valid?'revoke':undefined,
               target:g.id
             });
+          }
+
+          const receivedIds=Array.from(new Set(
+            grants
+              .filter(g=>
+                g.recipient_id===uid &&
+                g.owner_id!==uid &&
+                !g.revoked_at &&
+                Date.parse(g.expires_at)>Date.now()
+              )
+              .map(g=>g.deposit_id)
+          ));
+
+          if(receivedIds.length) {
+            const received=check(
+              await supabase.from('project_deposits')
+                .select('id,filename,file_size,created_at')
+                .in('id',receivedIds)
+                .limit(100)
+            ) || [];
+
+            for(const d of received) {
+              result.push({
+                id:'received-'+d.id,
+                title:d.filename,
+                body:'Document partagé avec vous',
+                action:'download',
+                target:d.id
+              });
+            }
           }
 
         } else if (service==='premium') {
@@ -402,7 +435,28 @@ export default function KongoServices({uid}:{uid:string}) {
   }
 
   function runAction(card:Card) {
-    if(card.action==='profile') {
+    if(card.action==='download' && card.target) {
+      const target=card.target;
+
+      Alert.alert(
+        'Télécharger le document',
+        'Une copie exportée ne pourra plus être révoquée.',
+        [
+          {text:'Annuler',style:'cancel'},
+          {
+            text:'Continuer',
+            onPress:()=>void execute(
+              async()=>{
+                await downloadVault(uid,target);
+                return {error:null};
+              },
+              'Opération de téléchargement terminée.'
+            )
+          }
+        ]
+      );
+
+    } else if(card.action==='profile') {
       void execute(
         ()=>supabase.rpc('request_profile_verification'),
         'Demande de certification transmise.'
@@ -526,7 +580,9 @@ export default function KongoServices({uid}:{uid:string}) {
                 <Button
                   title={card.action==='revoke'
                     ?'Révoquer l’accès'
-                    :'Demander la certification'}
+                    :card.action==='download'
+                      ?'Télécharger le document'
+                      :'Demander la certification'}
                   disabled={busy}
                   onPress={()=>runAction(card)}
                 />
@@ -536,8 +592,9 @@ export default function KongoServices({uid}:{uid:string}) {
 
           {service==='vault' && (
             <Text style={s.body}>
-              Le dépôt et le téléchargement des documents
-              restent sur la plateforme web sécurisée.
+              Téléchargement sécurisé disponible sur mobile.
+              Le dépôt de nouveaux documents reste accessible
+              depuis la plateforme web.
             </Text>
           )}
         </>
