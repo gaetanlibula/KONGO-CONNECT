@@ -152,6 +152,12 @@ export default function SocialNavigation() {
         </Link>
       </div>
     <div className="mx-auto max-w-5xl p-3"><NotificationBell/></div>
+      <div className="mx-auto max-w-5xl px-4 py-2">
+        <Link href="/installer"
+          className="font-bold text-[#e5bb64]">
+          Installer KONGO CONNECT
+        </Link>
+      </div>
     </nav>
   );
 }
