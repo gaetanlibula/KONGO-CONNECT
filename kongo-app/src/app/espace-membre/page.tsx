@@ -1,10 +1,10 @@
+import GeneralFeed from '@/components/general-feed';
 import AdvertisingZone from '@/components/advertising-zone';
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { requireUser, createClient } from '@/lib/auth-server';
 import { COUNTRIES } from '@/lib/countries';
 import SocialHeader from '@/components/social-header';
-import SocialFeed from '@/components/social-feed';
 import LogoutButton from '@/components/logout-button';
 
 async function MemberPageContent() {
@@ -62,7 +62,7 @@ async function MemberPageContent() {
 
       <>
   <AdvertisingZone />
-  <SocialFeed />
+  <GeneralFeed />
 </>
 
       <div className="mx-auto max-w-3xl px-4 pb-8">

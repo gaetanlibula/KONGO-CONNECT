@@ -1,4 +1,5 @@
 'use client';
+import NotificationBell from '@/components/notification-bell';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -138,6 +139,19 @@ export default function SocialNavigation() {
         className="block p-3 text-center font-bold text-[#e5bb64]">
         Paiements et abonnements
       </Link>
+      <div className="mx-auto max-w-5xl px-4 py-2">
+        <Link href="/certification"
+          className="text-sm font-bold text-[#e5bb64]">
+          KONGO CERTIFICATION
+        </Link>
+      </div>
+      <div className="mx-auto max-w-5xl px-4 py-2">
+        <Link href="/coffre-fort"
+          className="font-bold text-[#e5bb64]">
+          KONGO COFFRE-FORT
+        </Link>
+      </div>
+    <div className="mx-auto max-w-5xl p-3"><NotificationBell/></div>
     </nav>
   );
 }

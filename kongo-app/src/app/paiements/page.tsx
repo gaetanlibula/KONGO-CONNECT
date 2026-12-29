@@ -36,7 +36,13 @@ async function Content() {
 
   return (
     <main className="min-h-screen bg-[#071426] text-white">
-      <SocialNavigation />
+      <SocialNavigation/>
+        <div className="mx-auto max-w-5xl px-5 py-3">
+          <a href="/paiements/reels"
+            className="font-bold text-[#e5bb64]">
+            Gestion des paiements réels
+          </a>
+        </div>
 
       <div className="mx-auto max-w-5xl space-y-4 p-5">
         <h1 className="text-2xl font-bold text-[#e5bb64]">
