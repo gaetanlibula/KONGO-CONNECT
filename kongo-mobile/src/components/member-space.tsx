@@ -9,6 +9,7 @@ import {
   View
 } from 'react-native';
 import { supabase } from '../lib/supabase';
+import KongoServices from './kongo-services';
 
 type Profile = {
   full_name: string | null;
@@ -23,7 +24,8 @@ type Tab =
   | 'projects'
   | 'messages'
   | 'notifications'
-  | 'profile';
+  | 'profile'
+  | 'services';
 
 type Detail = {
   id: string;
@@ -55,6 +57,7 @@ const tabs: {id: Tab; label:string}[] = [
   {id:'projects',label:'Projets'},
   {id:'messages',label:'Messages'},
   {id:'notifications',label:'Notifications'},
+  {id:'services',label:'Services KONGO'},
   {id:'profile',label:'Mon profil'}
 ];
 
@@ -470,6 +473,70 @@ function Screen({
                 />
               )}
 
+              {tab==='network' && row.id!==uid && (
+                <>
+                  <Button
+                    label="Nouvelle conversation"
+                    disabled={busy}
+                    onPress={()=>Alert.alert(
+                      'Créer une conversation privée',
+                      row.full_name || 'Entrepreneur',
+                      [
+                        {text:'Annuler',style:'cancel'},
+                        {
+                          text:'Créer',
+                          onPress:()=>void execute(
+                            async()=>{
+                              const response=await supabase.rpc(
+                                'start_conversation',{
+                                  participant_ids:[row.id],
+                                  conversation_title:
+                                    (row.full_name || 'Conversation privée')
+                                      .slice(0,160)
+                                }
+                              );
+
+                              if(!response.error && response.data) {
+                                openDetail({
+                                  id:response.data,
+                                  kind:'chat',
+                                  title:row.full_name || 'Conversation privée'
+                                });
+                              }
+
+                              return response;
+                            },
+                            'Conversation créée.'
+                          )
+                        }
+                      ]
+                    )}
+                  />
+
+                  <Button
+                    label="Signaler le profil"
+                    disabled={busy}
+                    onPress={()=>report(row.id,'profile')}
+                  />
+                </>
+              )}
+
+              {tab==='projects' && (
+                <Button
+                  label="Signaler le projet"
+                  disabled={busy}
+                  onPress={()=>report(row.id,'project')}
+                />
+              )}
+
+              {detail?.kind==='chat' && row.sender_id!==uid && (
+                <Button
+                  label="Signaler le message"
+                  disabled={busy}
+                  onPress={()=>report(row.id,'message')}
+                />
+              )}
+
               {tab==='messages' && !detail && (
                 <Button
                   label="Ouvrir la conversation"
@@ -552,7 +619,9 @@ export default function MemberSpace({
         </>
       )}
 
-      {tab==='profile' ? (
+      {tab==='services' ? (
+        <KongoServices key={uid} uid={uid}/>
+      ) : tab==='profile' ? (
         <View style={s.card}>
           <Text style={s.heading}>{profile.full_name}</Text>
           <Text style={s.body}>{email}</Text>
@@ -569,7 +638,10 @@ export default function MemberSpace({
           uid={uid}
           tab={tab}
           detail={detail}
-          openDetail={setDetail}
+          openDetail={value=>{
+            if(value.kind==='chat') setTab('messages');
+            setDetail(value);
+          }}
         />
       )}
     </View>
