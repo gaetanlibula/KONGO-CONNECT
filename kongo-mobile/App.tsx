@@ -1,3 +1,4 @@
+import MemberSpace from './src/components/member-space';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -34,7 +35,7 @@ function MobileApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [initializing, setInitializing] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [verified, setVerified] = useState(false);
+  const [verified, setVerified] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -76,7 +77,7 @@ function MobileApp() {
   useEffect(() => {
     let active = true;
 
-    setVerified(false);
+    setVerified(null);
     setProfile(null);
 
     if (!session) {
@@ -108,7 +109,7 @@ function MobileApp() {
 
         if (active) {
           setProfile(member);
-          setVerified(true);
+          setVerified(data.user.id);
           setError('');
         }
       } catch {
@@ -259,48 +260,15 @@ function MobileApp() {
               </Text>
             </Pressable>
           </View>
-        ) : verified && profile ? (
-          <View style={styles.card}>
-            <Text style={styles.heading}>Espace membre</Text>
-
-            <Text style={styles.name}>
-              Bienvenue, {profile.full_name || 'entrepreneur'}
-            </Text>
-
-            <Text style={styles.label}>
-              {profile.headline || 'Membre KONGO CONNECT'}
-            </Text>
-
-            <Text style={styles.label}>
-              {session.user.email}
-            </Text>
-
-            {!!profile.city && (
-              <Text style={styles.label}>
-                Ville : {profile.city}
-              </Text>
-            )}
-
-            {!!profile.sector && (
-              <Text style={styles.label}>
-                Secteur : {profile.sector}
-              </Text>
-            )}
-
-            <Text style={styles.confirmed}>
-              Adresse e-mail confirmée
-            </Text>
-
-            <Pressable style={styles.button} onPress={openWeb}>
-              <Text style={styles.buttonText}>
-                Ouvrir la plateforme web
-              </Text>
-            </Pressable>
-
-            <Pressable onPress={logout} disabled={busy}>
-              <Text style={styles.link}>Me déconnecter</Text>
-            </Pressable>
-          </View>
+        ) : verified === session.user.id && profile ? (
+          <MemberSpace
+            key={session.user.id}
+            uid={session.user.id}
+            email={session.user.email || ''}
+            profile={profile}
+            logout={logout}
+            openWeb={openWeb}
+          />
         ) : (
           <View style={styles.card}>
             <Text style={styles.heading}>Vérification du compte</Text>
