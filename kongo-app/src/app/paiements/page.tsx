@@ -1,6 +1,5 @@
 import { Suspense } from 'react';
 import { connection } from 'next/server';
-import { revalidatePath } from 'next/cache';
 import { requireUser, createClient } from '@/lib/auth-server';
 import SocialNavigation from '@/components/social-navigation';
 
@@ -12,45 +11,6 @@ const labels: Record<string,string> = {
   refunded: 'Remboursé'
 };
 
-async function acceptQuote(formData: FormData) {
-  'use server';
-
-  await requireUser();
-  const supabase = await createClient();
-
-  if (formData.get('confirm') !== 'on') {
-    throw new Error('Acceptation non confirmée.');
-  }
-
-  const {error} = await supabase.rpc('accept_descent_quote',{
-    request_uuid:String(formData.get('id') || '')
-  });
-
-  if (error) throw new Error('Devis indisponible.');
-
-  revalidatePath('/paiements');
-  revalidatePath('/descente');
-}
-
-async function requestPremium(formData: FormData) {
-  'use server';
-
-  await requireUser();
-  const supabase = await createClient();
-
-  if (formData.get('confirm') !== 'on') {
-    throw new Error('Demande non confirmée.');
-  }
-
-  const {error} = await supabase.rpc('create_premium_payment_order',{
-    plan_uuid:String(formData.get('id') || '')
-  });
-
-  if (error) throw new Error('Offre indisponible.');
-
-  revalidatePath('/paiements');
-}
-
 async function Content() {
   await connection();
 
@@ -60,7 +20,8 @@ async function Content() {
   const [plans,quotes,orders] = await Promise.all([
     supabase.from('premium_plans')
       .select('id,label,period_months,amount,currency')
-      .eq('active',true),
+      .eq('active',true)
+        .order('period_months',{ascending:true}),
 
     supabase.from('descent_requests')
       .select('id,subject,quote_amount,quote_currency')
@@ -68,7 +29,7 @@ async function Content() {
       .eq('status','quote_ready'),
 
     supabase.from('payment_orders')
-      .select('id,purpose,amount,currency,status,created_at')
+      .select('id,purpose,amount,currency,status,created_at,optgateway_test_confirmed_at,manual_test_checkout_url,manual_test_verified_at')
       .eq('payer_id',user.id)
       .order('created_at',{ascending:false})
   ]);
@@ -83,8 +44,8 @@ async function Content() {
         </h1>
 
         <p className="rounded-xl bg-[#10243c] p-4 text-slate-300">
-          Le système d’encaissement est en préparation.
-          Aucun prélèvement automatique n’est effectué.
+          Mode Test OPTGateway : testez votre paiement en toute sécurité.
+          Aucun argent réel ne sera prélevé.
         </p>
 
         <section className="rounded-2xl bg-[#10243c] p-5">
@@ -99,10 +60,11 @@ async function Content() {
           )}
 
           {(plans.data || []).map(plan=>(
-            <form key={plan.id} action={requestPremium}
+            <form key={plan.id} action="/api/paiements/demande" method="post"
               className="mb-3 space-y-3 rounded-xl bg-[#071426] p-4">
 
-              <input type="hidden" name="id" value={plan.id}/>
+              <input type="hidden" name="kind" value="premium"/>
+                <input type="hidden" name="id" value={plan.id}/>
 
               <h3 className="font-bold">{plan.label}</h3>
 
@@ -132,10 +94,11 @@ async function Content() {
           )}
 
           {(quotes.data || []).map(quote=>(
-            <form key={quote.id} action={acceptQuote}
+            <form key={quote.id} action="/api/paiements/demande" method="post"
               className="mb-3 space-y-3 rounded-xl bg-[#071426] p-4">
 
-              <input type="hidden" name="id" value={quote.id}/>
+              <input type="hidden" name="kind" value="descente"/>
+                <input type="hidden" name="id" value={quote.id}/>
 
               <h3 className="font-bold">{quote.subject}</h3>
 
@@ -176,7 +139,30 @@ async function Content() {
                 {order.amount} {order.currency}
               </p>
 
-              <p>{labels[order.status] || order.status}</p>
+              <p>{order.manual_test_verified_at ? 'Simulation confirmée' : (labels[order.status] || order.status)}</p>
+
+        {(order.optgateway_test_confirmed_at || order.manual_test_verified_at) ? (
+          <p className="text-green-400">
+            Simulation confirmée — aucun paiement réel.
+          </p>
+        ) : order.status === 'pending' && (
+          <div className="mt-4">
+              {order.manual_test_checkout_url ? (
+                <a
+                  href={order.manual_test_checkout_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block rounded-xl bg-[#e5bb64] p-3 font-bold text-[#071426]"
+                >
+                  Ouvrir le paiement OPTGateway
+                </a>
+              ) : (
+                <p className="text-slate-300">
+                  Lien de paiement en préparation.
+                </p>
+              )}
+            </div>
+        )}
 
               <p className="text-xs text-slate-400">
                 {new Date(order.created_at).toLocaleString('fr-FR')}

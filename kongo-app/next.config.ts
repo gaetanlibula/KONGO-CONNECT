@@ -14,4 +14,21 @@ const nextConfig: NextConfig = {
   },
 };
 
+
+// Autoriser uniquement le Codespace courant en developpement.
+if (process.env.NODE_ENV === 'development' && process.env.CODESPACE_NAME) {
+  const host = `${process.env.CODESPACE_NAME}-3000.${process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN || 'app.github.dev'}`;
+
+  nextConfig.experimental = {
+    ...nextConfig.experimental,
+    serverActions: {
+      ...nextConfig.experimental?.serverActions,
+      allowedOrigins: [
+        ...(nextConfig.experimental?.serverActions?.allowedOrigins || []),
+        host
+      ]
+    }
+  };
+}
+
 export default nextConfig;
