@@ -1,3 +1,4 @@
+import NativeCalls from './native-calls';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -622,6 +623,14 @@ export default function MemberSpace({
           </Pressable>
         ))}
       </View>
+
+      <NativeCalls
+        key={uid}
+        uid={uid}
+        conversationId={
+          detail?.kind==='chat'?detail.id:undefined
+        }
+      />
 
       {detail && (
         <>

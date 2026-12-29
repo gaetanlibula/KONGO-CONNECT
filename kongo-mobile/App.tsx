@@ -124,7 +124,7 @@ function MobileApp() {
     void checkAccount();
 
     return () => { active = false; };
-  }, [session?.access_token, refresh]);
+  }, [session?.user.id, refresh]);
 
   async function connect() {
     if (!email.trim() || !password) {
