@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "KONGO CONNECT",
+    "slug": "kongo-connect",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.kongoconnect.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#071426"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.kongoconnect.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "scheme": "kongoconnect",
+    "plugins": [
+      "expo-secure-store"
+    ]
+  }
+}
