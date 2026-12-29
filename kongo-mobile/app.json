@@ -23,7 +23,16 @@
     },
     "scheme": "kongoconnect",
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "KONGO CONNECT utilise les photos et vidéos que vous choisissez pour vos publications.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

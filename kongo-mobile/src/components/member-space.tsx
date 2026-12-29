@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { supabase } from '../lib/supabase';
 import KongoServices from './kongo-services';
+import {FeedMediaComposer,FeedMediaViewer} from './feed-media';
 
 type Profile = {
   full_name: string | null;
@@ -48,6 +49,7 @@ type Row = {
   created_at?: string;
   read_at?: string | null;
   media_kind?: string | null;
+  media_path?: string | null;
   is_group?: boolean;
 };
 
@@ -135,7 +137,7 @@ function Screen({
 
         } else if (tab==='feed') {
           result=await supabase.from('feed_posts')
-            .select('id,author_id,body,media_kind,created_at')
+            .select('id,author_id,body,media_kind,media_path,created_at')
             .eq('hidden',false)
             .order('created_at',{ascending:false})
             .limit(40);
@@ -381,6 +383,13 @@ function Screen({
         </View>
       )}
 
+      {tab==='feed' && !detail && (
+        <FeedMediaComposer
+          uid={uid}
+          onPosted={()=>setRefresh(n=>n+1)}
+        />
+      )}
+
       {!detail && (tab==='network' || tab==='projects') && (
         <>
           <TextInput
@@ -428,10 +437,12 @@ function Screen({
                 <Text style={s.body}>{row.description}</Text>
               )}
 
-              {!!row.media_kind && (
-                <Text style={s.small}>
-                  Média disponible sur la plateforme web.
-                </Text>
+              {!!row.media_kind && !!row.media_path && (
+                <FeedMediaViewer
+                  postId={row.id}
+                  kind={row.media_kind}
+                  path={row.media_path}
+                />
               )}
 
               {!!row.created_at && (
