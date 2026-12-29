@@ -1,3 +1,4 @@
+import AdvertisingZone from '@/components/advertising-zone';
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { requireUser, createClient } from '@/lib/auth-server';
@@ -59,7 +60,10 @@ async function MemberPageContent() {
         </p>
       )}
 
-      <SocialFeed />
+      <>
+  <AdvertisingZone />
+  <SocialFeed />
+</>
 
       <div className="mx-auto max-w-3xl px-4 pb-8">
         <div className="rounded-2xl border border-white/10 bg-[#10243c] p-6">
