@@ -9,7 +9,7 @@ export function configuration() {
 
   const key=process.env.OPTGATEWAY_API_KEY;
   const secret=process.env.OPTGATEWAY_WEBHOOK_SECRET;
-  const base=process.env.KONGO_PUBLIC_APP_URL;
+  const base=(process.env.KONGO_PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL);
   const service=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
 

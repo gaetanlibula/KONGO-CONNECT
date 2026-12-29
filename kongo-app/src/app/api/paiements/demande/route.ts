@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { requireUser, createClient } from '@/lib/auth-server';
 
 export async function POST(request: Request) {
-  const configured = process.env.KONGO_PUBLIC_APP_URL;
+  const configured = (process.env.KONGO_PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL);
 
   if (!configured) {
     return new Response('Configuration indisponible.', {
