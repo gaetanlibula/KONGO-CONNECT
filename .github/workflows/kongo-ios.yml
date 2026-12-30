@@ -1,0 +1,148 @@
+name: KONGO CONNECT iPhone
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        working-directory: kongo-mobile
+
+    steps:
+      - name: Recuperation du projet
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configuration Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Installation des dependances
+        run: npm ci
+
+      - name: Configuration publique Supabase
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const config = require('./eas.json');
+          const env = config.build.preview.env;
+
+          const names = [
+            'EXPO_PUBLIC_SUPABASE_URL',
+            'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY'
+          ];
+
+          for (const name of names) {
+            const value = env?.[name];
+
+            if (
+              typeof value !== 'string' ||
+              !value.trim() ||
+              /[\r\n]/.test(value)
+            ) {
+              throw new Error('Configuration absente : '+name);
+            }
+
+            if (name.endsWith('_URL')) {
+              const url = new URL(value);
+              if (url.protocol !== 'https:') {
+                throw new Error('URL invalide');
+              }
+            } else if (!value.startsWith('sb_publishable_')) {
+              const payload = JSON.parse(
+                Buffer.from(value.split('.')[1], 'base64url')
+                  .toString()
+              );
+              if (payload.role !== 'anon') {
+                throw new Error('Cle non publique refusee');
+              }
+            }
+
+            fs.appendFileSync(
+              process.env.GITHUB_ENV,
+              name+'='+value+'\n'
+            );
+          }
+
+          console.log('CONFIGURATION PUBLIQUE OK');
+          NODE
+
+      - name: Verification TypeScript
+        run: npx tsc --noEmit
+
+      - name: Preparation iPhone Beta
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const config = require('./app.json');
+
+          config.expo.name = 'KONGO CONNECT Beta';
+          config.expo.ios = config.expo.ios || {};
+          config.expo.ios.bundleIdentifier =
+            'com.kongoconnect.app.beta';
+
+          fs.writeFileSync(
+            'app.json',
+            JSON.stringify(config, null, 2)+'\n'
+          );
+          NODE
+
+      - name: Verification Xcode
+        run: xcodebuild -version
+
+      - name: Generation iOS natif
+        run: npx expo prebuild --platform ios --no-install
+        env:
+          CI: 'true'
+
+      - name: Installation CocoaPods
+        working-directory: kongo-mobile/ios
+        run: pod install
+
+      - name: Compilation native iPhone
+        working-directory: kongo-mobile/ios
+        run: |
+          WORKSPACE=$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -n "$WORKSPACE"
+
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/kongo-ios" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Preparation du fichier iOS
+        run: |
+          APP=$(find "$RUNNER_TEMP/kongo-ios/Build/Products/Release-iphoneos" \
+            -maxdepth 1 -type d -name '*.app' -print -quit)
+
+          test -n "$APP"
+
+          mkdir -p distribution
+
+          ditto -c -k --keepParent "$APP" \
+            distribution/KONGO-CONNECT-IOS-UNSIGNED.zip
+
+      - name: Sauvegarde compilation iOS
+        uses: actions/upload-artifact@v6
+        with:
+          name: KONGO-CONNECT-IOS-NON-SIGNE
+          path: kongo-mobile/distribution/
+          if-no-files-found: error
+          retention-days: 7
