@@ -1,0 +1,132 @@
+name: KONGO CONNECT Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        working-directory: kongo-mobile
+
+    steps:
+      - name: Recuperation du projet
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configuration Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Installation des dependances
+        run: npm ci
+
+      - name: Configuration publique Supabase
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const config = require('./eas.json');
+          const env = config.build.preview.env;
+
+          const names = [
+            'EXPO_PUBLIC_SUPABASE_URL',
+            'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY'
+          ];
+
+          for (const name of names) {
+            const value = env?.[name];
+
+            if (
+              typeof value !== 'string' ||
+              !value.trim() ||
+              /[\r\n]/.test(value)
+            ) {
+              throw new Error('Configuration absente : '+name);
+            }
+
+            if (name.endsWith('_URL')) {
+              const url = new URL(value);
+              if (url.protocol !== 'https:') {
+                throw new Error('URL invalide');
+              }
+            } else if (!value.startsWith('sb_publishable_')) {
+              const payload = JSON.parse(
+                Buffer.from(value.split('.')[1], 'base64url')
+                  .toString()
+              );
+              if (payload.role !== 'anon') {
+                throw new Error('Cle non publique refusee');
+              }
+            }
+
+            fs.appendFileSync(
+              process.env.GITHUB_ENV,
+              name+'='+value+'\n'
+            );
+          }
+
+          console.log('CONFIGURATION PUBLIQUE OK');
+          NODE
+
+      - name: Verification TypeScript
+        run: npx tsc --noEmit
+
+      - name: Preparation de la version beta
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const config = require('./app.json');
+          config.expo.name = 'KONGO CONNECT Beta';
+          config.expo.android.package = 'com.kongoconnect.app.beta';
+          fs.writeFileSync(
+            'app.json',
+            JSON.stringify(config, null, 2)+'\n'
+          );
+          NODE
+
+      - name: Generation Android natif
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 'true'
+
+      - name: Compilation APK
+        working-directory: kongo-mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease \
+            --no-daemon \
+            --max-workers=2 \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Verification APK
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+
+          test -s "$APK"
+
+          SIGNER=$(find "$ANDROID_HOME/build-tools" \
+            -name apksigner | sort -V | tail -1)
+
+          "$SIGNER" verify "$APK"
+
+          mkdir -p distribution
+          cp "$APK" distribution/KONGO-CONNECT-BETA.apk
+
+          cd distribution
+          sha256sum KONGO-CONNECT-BETA.apk > SHA256SUMS.txt
+
+      - name: Publication du fichier APK de test
+        uses: actions/upload-artifact@v6
+        with:
+          name: KONGO-CONNECT-ANDROID
+          path: kongo-mobile/distribution/
+          if-no-files-found: error
+          retention-days: 7
